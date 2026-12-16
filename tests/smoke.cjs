@@ -61,7 +61,7 @@ async function test(engine, name) {
       }
       assert.equal(await menu.locator("#checkUpdateBtn,#layoutInfoBtn").count(),0,"settings leaked into tools");
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
-      assert.match(await page.locator(".settings-version").innerText(),/V0.9.5/);
+      assert.match(await page.locator(".settings-version").innerText(),/V0.9.6/);
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.locator("#overlayShade").isVisible()));
       const order=await page.locator(".keypad button").evaluateAll(bs=>[bs[4].id,bs[9].id,bs[14].id,bs[19].dataset.action]);
       assert.deepEqual(order,["openHistoryBtn","scienceToggle","openFunctionMenu","equals"]);
@@ -84,12 +84,36 @@ async function test(engine, name) {
       assert.ok(menuBox.x>=0&&menuBox.y>=0&&menuBox.x+menuBox.width<=width+1&&menuBox.y+menuBox.height<=height+1,"menu clipped");
       await page.locator('[data-menu-extra="gap"]').click();
       assert.ok(await page.locator("#extraDialog").isVisible());
-      await page.locator("#extraClose").click();
+      await page.locator(".sheet-handle").click();
       await functionButton.click();
       await page.locator('[data-menu-extra="custom"]').click();
       assert.ok(await page.locator("#extraDialog").isVisible());
       assert.equal(await page.locator("#extraTitle").innerText(),"自定义公式");
-      await page.locator("#extraClose").click();
+      await page.locator(".sheet-handle").click();
+      assert.equal(await page.locator("#extraClose").count(),0,"old back button remains");
+      await functionButton.click();await page.locator('[data-menu-extra="unit"]').click();
+      assert.ok(await page.locator("#unitTabs").isVisible());
+      assert.equal(await page.locator('[data-unit-kind]').count(),7);
+      assert.equal(await page.locator('[data-unit="m"]').innerText(),"1,000");
+      assert.ok(await page.locator("#toolKeyboard").isVisible());
+      await page.locator('[data-tool-key="2"]').click();
+      assert.equal(await page.locator('[data-unit="m"]').innerText(),"2,000");
+      await page.locator('[data-unit="cm"]').click();
+      await page.locator('[data-tool-key="5"]').click();
+      assert.equal(await page.locator('[data-unit="m"]').innerText(),"0.05");
+      await page.locator('[data-unit-kind="temperature"]').click();
+      await page.locator('[data-unit="c"]').click();
+      for(const k of ["3","0"])await page.locator('[data-tool-key="'+k+'"]').click();
+      assert.equal(await page.locator('[data-unit="f"]').innerText(),"86");
+      assert.equal(await page.locator('[data-unit="k"]').innerText(),"303.15");
+      await page.locator("#extraMore").click();assert.ok(await page.locator("#sheetMoreMenu").isVisible());
+      await page.locator("#extraMore").click();
+      await page.locator(".sheet-handle").click();
+      assert.ok(!(await page.locator("#overlayShade").isVisible()));
+      if(width===390){
+        const values=await page.evaluate(()=>[convertUnit("area",1,"km2","m2"),convertUnit("volume",1,"m3","L"),convertUnit("mass",1,"kg","g"),convertUnit("speed",1,"m/s","km/h"),convertUnit("time",1,"yr","d")]);
+        [1e6,1000,1000,3.6,365].forEach((v,i)=>assert.ok(Math.abs(v-values[i])<1e-8));
+      }
       assert.equal(await page.locator("#toolsPage,#customPage").count(),0,"legacy tools pages remain");
       await functionButton.click();
       await page.locator('[data-menu-extra="metric"]').click();
@@ -107,14 +131,14 @@ async function test(engine, name) {
       assert.ok(!(await page.locator("#toolKeyboard").isVisible()));
       assert.match(await page.locator("#extraResult").innerText(),/-3.60pp/);
       assert.match(await page.locator("#extraResult").innerText(),/-6.44%/);
-      await page.locator("#extraClose").click();
+      await page.locator(".sheet-handle").click();
       if(width===390){
         await functionButton.click();await page.locator('[data-menu-extra="loan"]').click();
         await enter(0,"100000");await enter(1,"12");await enter(2,"0");
         assert.match(await page.locator("#extraResult").innerText(),/8,333.33/);
         await page.locator("#extraFields [data-field='3']").selectOption("principal");
         assert.match(await page.locator("#extraResult").innerText(),/首月应还/);
-        await page.locator("#extraClose").click();
+        await page.locator(".sheet-handle").click();
         const rate=await page.evaluate(()=>extraConfig.reverse.calc([100000,12,100000/12]));
         assert.equal(rate[1][1],"0.00%");
         const date=await page.evaluate(()=>extraConfig.dateadd.calc(["2024-02-28",1]));
@@ -194,7 +218,9 @@ async function test(engine, name) {
         await page.locator('[data-tool-key="7"]').click();
         await page.locator('[data-tool-key="完成"]').click();
         await page.locator("#toolKeyboard").waitFor({state:"hidden"});
-        await page.locator("#extraClose").click();
+        const drag=await page.locator(".sheet-handle").boundingBox();
+        await page.mouse.move(drag.x+drag.width/2,drag.y+drag.height/2);await page.mouse.down();
+        await page.mouse.move(drag.x+drag.width/2,drag.y+drag.height/2+120,{steps:8});await page.mouse.up();
         await page.locator("#extraDialog").waitFor({state:"hidden"});
         assert.ok(!(await page.locator("#overlayShade").isVisible()));
         await page.locator('[data-action="clear"]').click();

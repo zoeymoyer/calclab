@@ -696,8 +696,29 @@ function loanValues(p,n,annual,method){
     const first=method==="principal"?p/n+p*r:monthly,last=method==="principal"?p/n+p/n*r:monthly;
     return {total,interest:total-p,first,last,ear:Math.expm1(12*Math.log1p(r))*100};
 }
-const units={length:[["m","米",1],["km","千米",1000],["cm","厘米",.01],["mm","毫米",.001],["mi","英里",1609.344],["ft","英尺",.3048],["in","英寸",.0254]],mass:[["kg","千克",1],["g","克",.001],["t","吨",1000],["lb","磅",.45359237],["oz","盎司",.028349523125]],area:[["m2","平方米",1],["km2","平方千米",1e6],["ha","公顷",1e4],["mu","亩",2000/3],["ft2","平方英尺",.09290304]],temperature:[["c","摄氏度"],["f","华氏度"],["k","开尔文"]]};
+const units={
+ length:[["km","千米",1000],["m","米",1],["dm","分米",.1],["cm","厘米",.01],["mm","毫米",.001],["um","微米",1e-6],["nm","纳米",1e-9],["pm","皮米",1e-12],["mi","英里",1609.344],["yd","码",.9144],["ft","英尺",.3048],["in","英寸",.0254],["nmi","海里",1852]],
+ area:[["km2","平方千米",1e6],["m2","平方米",1],["dm2","平方分米",.01],["cm2","平方厘米",1e-4],["mm2","平方毫米",1e-6],["ha","公顷",1e4],["a","公亩",100],["mu","亩",2000/3],["acre","英亩",4046.8564224],["ft2","平方英尺",.09290304]],
+ volume:[["m3","立方米",1000],["L","升",1],["dm3","立方分米",1],["mL","毫升",.001],["cm3","立方厘米",.001],["mm3","立方毫米",1e-6],["gal","美制加仑",3.785411784],["qt","美制夸脱",.946352946],["floz","美制液盎司",.0295735295625]],
+ mass:[["kg","千克",1],["g","克",.001],["mg","毫克",1e-6],["ug","微克",1e-9],["t","吨",1000],["q","公担",100],["ct","克拉",.0002],["jin","斤",.5],["lb","磅",.45359237],["oz","盎司",.028349523125]],
+ temperature:[["c","摄氏度"],["f","华氏度"],["k","开尔文"]],
+ speed:[["m/s","米/秒",1],["km/s","千米/秒",1000],["km/h","千米/小时",1/3.6],["c","光速",299792458],["mach","马赫（标准海平面近似）",340.29],["mi/h","英里/时",.44704],["ft/s","英尺/秒",.3048],["kn","节",1852/3600]],
+ time:[["yr","年（365天）",31536000],["wk","周",604800],["d","天",86400],["h","小时",3600],["min","分钟",60],["s","秒",1],["ms","毫秒",.001],["us","微秒",1e-6],["ns","纳秒",1e-9]]
+};
 const unitChoices=kind=>units[kind].map(([id,name])=>[id,name]);
+const unitCategories=[["length","长度"],["area","面积"],["volume","体积"],["mass","重量"],["temperature","温度"],["speed","速度"],["time","时间"]];
+const unitSymbols={m2:"m²",km2:"km²",dm2:"dm²",cm2:"cm²",mm2:"mm²",ft2:"ft²",m3:"m³",dm3:"dm³",cm3:"cm³",mm3:"mm³",um:"μm",ug:"μg",us:"μs"};
+function unitSymbol(kind,id){return kind==="temperature"?({c:"°C",f:"°F",k:"K"}[id]):unitSymbols[id]||id;}
+function convertUnit(kind,value,from,to){
+    const list=units[kind],a=list?.find(x=>x[0]===from),b=list?.find(x=>x[0]===to);
+    if(!a||!b||!Number.isFinite(value))throw Error("数值无效");
+    if(kind==="temperature"){
+        const c=from==="c"?value:from==="f"?(value-32)*5/9:value-273.15;
+        if(c< -273.15-1e-8)throw Error("低于绝对零度");
+        return to==="c"?c:to==="f"?c*9/5+32:c+273.15;
+    }
+    return value*a[2]/b[2];
+}
 const extraConfig={
  metric:{title:"同比 / 环比",hint:"绝对变化 = 本期 − 对比期；相对变化 = 绝对变化 ÷ 对比期。百分比指标的绝对变化使用 pp。",fields:[choice("对比方式",[["mom","环比"],["yoy","同比"],["normal","普通对比"]]),number("本期","%",""),number("上期","%",""),choice("指标类型",[["percent","百分比 %"],["number","普通数值"],["currency","金额 元"]])],calc:([mode,a,b,type])=>{const d=a-b,rel=b===0?null:d/b*100,abs=type==="percent"?signed(d,"pp"):type==="currency"?signed(d," 元"):((d>0?"+":"")+formatNumber(d));return [["绝对变化",abs],["相对变化",rel===null?"无法计算（对比期为 0）":signed(rel,"%")],["结果描述",modeNames[mode]+(d===0?"持平":d>0?"提升 ":"下降 ")+(d===0?"":abs.replace(/^[+-]/,""))+(rel===null?"；对比期为 0":"，相对变化 "+signed(rel,"%"))]];}},
  gap:{title:"完成率 / 缺口率",hint:"缺口率 =（目标 − 实际）÷ 目标",fields:[number("实际值"),number("目标值")],calc:([a,b])=>{if(b<=0)throw Error("目标值必须大于 0");return [["差值",formatNumber(a-b)],["完成率",pct(a/b*100)],[a>b?"超额值":"缺口值",formatNumber(Math.abs(a-b))],[a>b?"超额率":"缺口率",pct(Math.abs(a-b)/b*100)]];}},
@@ -709,7 +730,7 @@ const extraConfig={
  loan:{title:"贷款计算器",hint:"按月还款、固定年利率、无其他费用计算。有效年化 = (1 + 月利率)¹² − 1。",fields:[number("贷款金额","元"),number("贷款期限","月"),number("年利率","%"),choice("还款方式",[["annuity","等额本息"],["principal","等额本金"]])],calc:([p,n,a,m])=>{const r=loanValues(p,n,a,m);return [["总利息",money(r.interest)],["总计还款",money(r.total)],[m==="principal"?"首月应还":"每月应还",money(r.first)],...(m==="principal"?[["末月应还",money(r.last)]]:[]),["有效年化",pct(r.ear)]];}},
  reverse:{title:"反推贷款利率",hint:"等额本息、固定月供、无额外费用；实际到账本金用于反推现金流利率。",fields:[number("实际到账本金","元"),number("贷款期限","月"),number("每月还款","元")],calc:([p,n,m])=>{if(!(p>0&&m>0&&Number.isInteger(n)&&n>0&&n<=1200))throw Error("请检查本金、月供和期限");if(m*n<p-1e-7)throw Error("总还款小于本金，无法反推非负利率");let lo=0,hi=1;const payment=r=>r===0?p/n:p*r/(-Math.expm1(-n*Math.log1p(r)));while(payment(hi)<m&&hi<1e6)hi*=2;if(payment(hi)<m)throw Error("利率超出计算范围");for(let i=0;i<100;i++){const mid=(lo+hi)/2;if(payment(mid)>m)hi=mid;else lo=mid;}const r=(lo+hi)/2;return [["月利率",pct(r*100)],["名义年利率",pct(r*1200)],["有效年化",pct(Math.expm1(12*Math.log1p(r))*100)],["总利息",money(m*n-p)],["总计还款",money(m*n)]];}},
  discount:{title:"折扣计算器",hint:"输入原价与折扣百分比，例如 80% 即 8 折。",fields:[number("原价","元"),number("折扣","%","80")],calc:([p,d])=>{if(p<0||d<0||d>100)throw Error("原价不能为负，折扣应在 0–100%");return [["折后价",money(p*d/100)],["优惠金额",money(p*(1-d/100))],["折数",formatNumber(d/10)+" 折"]];}},
- unit:{title:"单位换算",hint:"同一类别内实时换算；温度按标准公式。",fields:[choice("类别",[["length","长度"],["mass","重量"],["area","面积"],["temperature","温度"]]),number("数值"),choice("原单位",unitChoices("length"),"m"),choice("目标单位",unitChoices("length"),"km")],calc:([kind,v,a,b])=>{const list=units[kind],from=list.find(x=>x[0]===a),to=list.find(x=>x[0]===b);if(!from||!to)throw Error("请选择单位");let result;if(kind==="temperature"){const c=a==="c"?v:a==="f"?(v-32)*5/9:v-273.15;if(c< -273.15-1e-8)throw Error("温度低于绝对零度");result=b==="c"?c:b==="f"?c*9/5+32:c+273.15;}else result=v*from[2]/to[2];return [["换算结果",formatNumber(result)+" "+to[1]]];}},
+ unit:{title:"单位换算",hint:"点击任意单位输入数值，其他单位实时联动。",fields:[],calc:([kind,v,a,b])=>[["换算结果",formatNumber(convertUnit(kind,v,a,b))+" "+unitSymbol(kind,b)]]},
  custom:{title:"自定义公式",hint:"使用变量 A、B 和 + − × ÷ ^ ( )。例如 (B-A)/B*100；单位仅用于显示。",fields:[{label:"公式",type:"text",value:"(B-A)/B*100"},number("A"),number("B"),choice("结果单位",[["%","%"],["pp","pp"],["","无单位"],["元","元"]])],calc:([formula,a,b,u])=>{if(!/^[AB0-9.\s+\-−×÷*/^()]+$/i.test(formula)||formula.length>180)throw Error("公式仅支持 A、B、数字及基本运算");const exp=formula.toUpperCase().replace(/A/g,"("+a+")").replace(/B/g,"("+b+")");const result=evaluateExpression(exp);if(result===null||!Number.isFinite(result))throw Error("公式无效");return [["计算结果",formatNumber(result)+u]];}}
 };
 let activeExtra=null,activeToolInput=null,replaceToolInput=false;
@@ -735,11 +756,61 @@ function focusToolInput(inp){
     if(wasHidden&&motionAllowed()&&toolKeyboard.animate)toolKeyboard.animate([{opacity:0,translate:"0 22px"},{opacity:1,translate:"0 -2px",offset:.8},{opacity:1,translate:"0 0"}],{duration:220,easing:"cubic-bezier(.2,.8,.25,1)"});
     requestAnimationFrame(()=>{if(activeToolInput!==inp)return;const body=extraDialog.querySelector(".sheet-body"),r=row.getBoundingClientRect(),b=body.getBoundingClientRect();if(r.bottom>b.bottom)body.scrollTop+=r.bottom-b.bottom+8;else if(r.top<b.top)body.scrollTop-=b.top-r.top+8;});
 }
-function setUnitOptions(kind,values){const inputs=extraFields.querySelectorAll("[data-field]");for(const [i,defaultIndex] of [[2,0],[3,1]]){const sel=inputs[i],opts=unitChoices(kind);sel.replaceChildren(...opts.map(([value,label])=>new Option(label,value)));sel.value=opts.some(x=>x[0]===values?.[i])?values[i]:opts[Math.min(defaultIndex,opts.length-1)][0];}}
+const unitTabs=document.getElementById("unitTabs"),sheetMoreMenu=document.getElementById("sheetMoreMenu"),extraMore=document.getElementById("extraMore");
+let unitKind="length",unitSource="km",unitRaw="1";
+function setSheetMore(open){sheetMoreMenu.hidden=!open;extraMore.setAttribute("aria-expanded",String(open));}
+extraMore.addEventListener("click",()=>setSheetMore(sheetMoreMenu.hidden));
+function renderUnitTabs(){
+    unitTabs.replaceChildren(...unitCategories.map(([id,name])=>{
+        const b=document.createElement("button");b.type="button";b.dataset.unitKind=id;b.textContent=name;b.setAttribute("aria-pressed",String(id===unitKind));
+        b.addEventListener("click",()=>{unitKind=id;unitSource=units[id][0][0];unitRaw="1";renderUnitTabs();renderUnitRows(true);extraDialog.querySelector(".sheet-body").scrollTop=0;});
+        return b;
+    }));
+    unitTabs.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
+}
+function renderUnitRows(focus=false){
+    closeToolKeyboard();extraFields.replaceChildren();
+    for(const [id,name] of units[unitKind]){
+        const row=document.createElement("div");row.className="sheet-row unit-row";row.dataset.unitRow=id;
+        const label=document.createElement("span");label.className="sheet-label";label.textContent=name+" "+unitSymbol(unitKind,id);
+        const b=document.createElement("button");b.type="button";b.className="sheet-number";b.dataset.unit=id;b.setAttribute("aria-label",name);b.value=id===unitSource?unitRaw:"";
+        row.append(label,b);extraFields.append(row);
+        row.addEventListener("click",()=>{
+            if(unitSource!==id){unitSource=id;unitRaw=b.value||"0";}b.value=unitRaw;focusToolInput(b);calcUnitSheet();
+        });
+    }
+    calcUnitSheet();
+    if(focus){const b=[...extraFields.querySelectorAll("[data-unit]")].find(x=>x.dataset.unit===unitSource);if(b)focusToolInput(b);}
+}
+function calcUnitSheet(){
+    const source=[...extraFields.querySelectorAll("[data-unit]")].find(b=>b.dataset.unit===unitSource);
+    if(source)unitRaw=source.value||"";
+    const valid=unitRaw.trim()!==""&&Number.isFinite(Number(unitRaw)),v=Number(unitRaw),rows=[];
+    let invalid=false;
+    for(const b of extraFields.querySelectorAll("[data-unit]")){
+        const id=b.dataset.unit,selected=id===unitSource;b.closest(".unit-row").classList.toggle("unit-selected",selected);
+        if(selected){b.value=unitRaw;renderToolNumber(b);}
+        else{
+            try{if(!valid)throw Error("empty");const n=convertUnit(unitKind,v,unitSource,id);if(!Number.isFinite(n))throw Error("overflow");b.value=String(Number(n.toPrecision(15)));b.textContent=formatNumber(n);}
+            catch{b.value="";b.textContent="—";if(valid)invalid=true;}
+        }
+        if(valid&&b.value!=="")rows.push([b.getAttribute("aria-label")+" "+unitSymbol(unitKind,id),b.textContent]);
+    }
+    extraStatus.textContent=invalid?"请检查输入值":"";
+    if(!valid||invalid)return null;
+    const target=units[unitKind].find(x=>x[0]!==unitSource)?.[0];
+    const first=extraConfig.unit.calc([unitKind,v,unitSource,target])[0];
+    return {values:[unitKind,v,unitSource,target],rows:[first,...rows]};
+}
 function updateMetricFields(){const inputs=extraFields.querySelectorAll("[data-field]"),mode=inputs[0].value,type=inputs[3].value;inputs[1].closest(".sheet-row").querySelector(".sheet-label").textContent=mode==="normal"?"当前值":"本期";inputs[2].closest(".sheet-row").querySelector(".sheet-label").textContent=mode==="normal"?"对比值":mode==="yoy"?"同期":"上期";for(const i of [1,2])inputs[i].closest(".sheet-row").querySelector(".sheet-unit").textContent=unitNames[type]||"";}
 function openExtra(key,values){
-    const cfg=extraConfig[key];if(!cfg)return;activeExtra=key;closeToolKeyboard();
+    const cfg=extraConfig[key];if(!cfg)return;activeExtra=key;closeToolKeyboard();setSheetMore(false);
+    extraDialog.classList.toggle("unit-sheet",key==="unit");unitTabs.hidden=key!=="unit";
     document.getElementById("extraTitle").textContent=cfg.title;document.getElementById("extraHint").textContent=cfg.hint;extraFields.replaceChildren();extraStatus.textContent="";
+    if(key==="unit"){
+        unitKind=units[values?.[0]]?values[0]:"length";unitSource=units[unitKind].some(x=>x[0]===values?.[2])?values[2]:units[unitKind][0][0];unitRaw=String(values?.[1]??1);
+        if(!extraDialog.open)extraDialog.showModal();renderUnitTabs();renderUnitRows(true);extraDialog.querySelector(".sheet-body").scrollTop=0;return;
+    }
     cfg.fields.forEach((field,i)=>{
         const row=document.createElement("div");row.className="sheet-row";const label=document.createElement("span");label.className="sheet-label";label.textContent=field.label;row.append(label);
         const control=document.createElement("span");control.className="sheet-control";
@@ -748,18 +819,18 @@ function openExtra(key,values){
         else if(field.type==="number"){inp.type="button";inp.className="sheet-number";inp.addEventListener("click",()=>focusToolInput(inp));}else{inp.type=field.type==="date"?"date":"text";inp.addEventListener("focus",closeToolKeyboard);}
         inp.value=values?.[i]??(typeof field.value==="function"?field.value():field.value);
         if(field.type==="number")renderToolNumber(inp);
-        inp.addEventListener("input",()=>{if(key==="metric")updateMetricFields();if(key==="unit"&&i===0)setUnitOptions(inp.value);calcExtra();});
+        inp.addEventListener("input",()=>{if(key==="metric")updateMetricFields();calcExtra();});
         inp.addEventListener("change",()=>{if(key==="metric")updateMetricFields();calcExtra();});
         if(field.type==="select")inp.addEventListener("focus",closeToolKeyboard);
         control.append(inp);const unit=document.createElement("span");unit.className="sheet-unit";unit.textContent=field.unit||"";control.append(unit);row.append(control);extraFields.append(row);
         if(field.type==="number")row.addEventListener("click",e=>{if(!inp.contains(e.target))focusToolInput(inp);});
     });
-    if(key==="unit")setUnitOptions(extraFields.querySelector("[data-field='0']").value,values);
     if(key==="metric")updateMetricFields();
     if(!extraDialog.open)extraDialog.showModal();
     extraDialog.querySelector(".sheet-body").scrollTop=0;calcExtra();
 }
 function calcExtra(){
+    if(activeExtra==="unit")return calcUnitSheet();
     const cfg=extraConfig[activeExtra],inputs=[...extraFields.querySelectorAll("[data-field]")];extraResult.replaceChildren();extraStatus.textContent="";
     try{
         if(inputs.some((x,i)=>cfg.fields[i].type!=="select"&&!x.value.trim()))throw Error("输入数值后实时显示结果");
@@ -781,24 +852,41 @@ function toolKey(k){
 }
 toolKeyboard.querySelectorAll("[data-tool-key]").forEach(b=>b.addEventListener("click",()=>toolKey(b.dataset.toolKey)));
 extraDialog.addEventListener("keydown",e=>{if(!activeToolInput||e.ctrlKey||e.metaKey||e.altKey)return;const key=e.key==="Backspace"?"←":e.key==="Enter"?"完成":e.key==="-"?"+/-":e.key==="Delete"?"C":e.key;if(/^[0-9.]$/.test(key)||["←","完成","+/-","C"].includes(key)){e.preventDefault();toolKey(key);}});
-extraDialog.addEventListener("close",closeToolKeyboard);
-const sheetHandle=extraDialog.querySelector(".sheet-handle");
+extraDialog.addEventListener("close",()=>{closeToolKeyboard();setSheetMore(false);extraDialog.style.translate="";});
+const sheetHandle=extraDialog.querySelector(".sheet-handle"),sheetHead=extraDialog.querySelector(".sheet-head");
 let sheetDrag=null,suppressHandleClick=false;
-sheetHandle.addEventListener("pointerdown",e=>{sheetDrag={id:e.pointerId,y:e.clientY,t:performance.now()};suppressHandleClick=false;sheetHandle.setPointerCapture?.(e.pointerId);});
-sheetHandle.addEventListener("pointermove",e=>{if(sheetDrag?.id!==e.pointerId)return;const dy=Math.max(0,e.clientY-sheetDrag.y);extraDialog.style.translate="0 "+Math.min(dy,180)+"px";});
+function beginSheetDrag(e){
+    if(e.currentTarget===sheetHead&&e.target.closest("button"))return;
+    if(e.button!==0&&e.pointerType==="mouse")return;
+    sheetDrag={id:e.pointerId,y:e.clientY,t:performance.now(),target:e.currentTarget};suppressHandleClick=false;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+}
+function moveSheetDrag(e){
+    if(sheetDrag?.id!==e.pointerId)return;
+    const dy=Math.max(0,e.clientY-sheetDrag.y);
+    if(dy>3)extraDialog.style.translate="0 "+Math.min(dy,extraDialog.offsetHeight)+"px";
+}
 function finishSheetDrag(e){
     if(sheetDrag?.id!==e.pointerId)return;
     const dy=Math.max(0,e.clientY-sheetDrag.y),velocity=dy/Math.max(1,performance.now()-sheetDrag.t);sheetDrag=null;
-    extraDialog.style.translate="";
-    if(e.type==="pointerup"&&(dy>65||dy>25&&velocity>.55)){suppressHandleClick=true;extraDialog.close();}
-    else if(dy>3){suppressHandleClick=true;if(motionAllowed())extraDialog.animate([{translate:"0 "+Math.min(dy,180)+"px"},{translate:"0 0"}],{duration:200,easing:"cubic-bezier(.2,.8,.25,1)"});}
+    const offset=Math.min(dy,extraDialog.offsetHeight);extraDialog.style.translate="";
+    if(e.type==="pointerup"&&(dy>65||dy>25&&velocity>.55)){
+        suppressHandleClick=true;extraDialog.close();
+        const anim=overlayMotion.get(extraDialog);
+        if(anim&&extraDialog.classList.contains("leaving")){
+            anim.effect.setKeyframes([{opacity:1,translate:"0 "+offset+"px"},{opacity:.5,translate:"0 "+extraDialog.offsetHeight+"px"}]);anim.effect.updateTiming({duration:200});
+        }
+    }else if(dy>3){suppressHandleClick=true;if(motionAllowed())extraDialog.animate([{translate:"0 "+offset+"px"},{translate:"0 0"}],{duration:230,easing:"cubic-bezier(.2,.8,.25,1)"});}
 }
-sheetHandle.addEventListener("pointerup",finishSheetDrag);sheetHandle.addEventListener("pointercancel",finishSheetDrag);
+for(const target of [sheetHandle,sheetHead]){
+    target.addEventListener("pointerdown",beginSheetDrag);target.addEventListener("pointermove",moveSheetDrag);
+    target.addEventListener("pointerup",finishSheetDrag);target.addEventListener("pointercancel",finishSheetDrag);
+}
 sheetHandle.addEventListener("click",()=>{if(!suppressHandleClick)extraDialog.close();suppressHandleClick=false;});
 extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")&&activeToolInput)closeToolKeyboard();});
-document.getElementById("extraClose").onclick=()=>extraDialog.close();
-document.getElementById("extraSave").onclick=async()=>{const r=calcExtra();if(!r)return;try{await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch{extraStatus.textContent="历史保存失败";}};
-document.getElementById("extraCopy").onclick=async()=>{const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
+
+document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch{extraStatus.textContent="历史保存失败";}};
+document.getElementById("extraCopy").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
 
 /* Measure the real standalone layout viewport; safe-area padding is handled by CSS. */
 const appFrame=document.querySelector(".app-shell");
@@ -873,7 +961,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.9.5 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.9.6 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
