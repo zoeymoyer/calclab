@@ -479,3 +479,16 @@ button{touch-action:manipulation;} .key,.science-grid button{user-select:none;-w
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
   #functionMenu{background:rgba(36,36,38,.94);}
 }
+
+/* V0.9.8: one spring vocabulary, direct gestures, isolated scroll elasticity. */
+.elastic-scroll{overscroll-behavior-y:none;touch-action:pan-y;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
+.elastic-scroll::-webkit-scrollbar{display:none;}
+.sheet-more-menu{transform-origin:top right;}
+.sheet-scroll-content,#fullHistoryContent,.settings-scroll-content{min-width:0;}
+.history-dialog,.confirm-dialog{transform-origin:center center;}
+.tool-sheet{transform-origin:center bottom;}
+.tool-keyboard{flex:0 0 auto;overflow:hidden;}
+[data-overlay] button,.key,.science-grid button,.tool-keyboard-grid button{transition:scale 230ms cubic-bezier(.18,.89,.35,1.32),filter 130ms ease,background-color 130ms ease;}
+[data-overlay] button:active,.key:active,.science-grid button:active,.tool-keyboard-grid button:active{scale:.96;filter:brightness(1.15);}
+[data-overlay] button:disabled:active{scale:1;filter:none;}
+@media(prefers-reduced-motion:reduce){[data-overlay] button,.key,.science-grid button,.tool-keyboard-grid button{transition:none;}}

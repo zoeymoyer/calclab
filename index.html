@@ -7,15 +7,15 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="CalcLab">
-    <title>CalcLab V0.9.7</title>
+    <title>CalcLab V0.9.8</title>
     
     
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" href="./icons/icon-192.png">
-    <link rel="stylesheet" href="./style.css?v=0.9.7">
+    <link rel="stylesheet" href="./style.css?v=0.9.8">
 </head>
 <body>
-    <div class="desktop-version">V0.9.7</div>
+    <div class="desktop-version">V0.9.8</div>
     <main class="app-shell">
         <section id="calculatorPage" class="calculator-page">
             <div class="mobile-calculator">
@@ -143,10 +143,10 @@
     <div id="settingsMenu" class="function-menu settings-menu" aria-label="设置" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
       <div class="settings-heading"><strong>设置</strong><button id="closeSettingsBtn" type="button" aria-label="关闭设置">×</button></div>
       <div class="menu-list">
-        <div class="settings-version">当前版本 <strong>V0.9.7</strong></div>
+        <div class="settings-scroll-content"><div class="settings-version">当前版本 <strong>V0.9.8</strong></div>
     <button type="button" id="layoutInfoBtn"><span>⌗</span>布局信息 <small id="layoutInfoText"></small></button>
-    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.9.7</small></button>
-        <div class="settings-note">计算历史保存在本机。检查更新不会清除历史。</div>
+    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.9.8</small></button>
+        <div class="settings-note">计算历史保存在本机。检查更新不会清除历史。</div></div>
       </div>
     </div>
     <div id="extraDialog" class="tool-sheet" aria-labelledby="extraTitle" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
@@ -155,14 +155,14 @@
     <header class="sheet-head"><h2 id="extraTitle"></h2><button id="extraMore" class="sheet-close" type="button" aria-label="更多操作" aria-expanded="false">•••</button></header>
     <div id="sheetMoreMenu" class="sheet-more-menu" hidden><button id="extraSave" type="button">保存记录</button><button id="extraCopy" type="button">复制结果</button></div>
     <div id="unitTabs" class="unit-tabs" hidden aria-label="换算类别"></div>
-    <div class="sheet-body">
+    <div class="sheet-body"><div class="sheet-scroll-content">
       <div id="extraFields" class="sheet-group"></div>
       <p id="extraHint" class="sheet-hint"></p>
       <div class="sheet-section-title">结果</div>
       <div id="extraResult" class="sheet-group sheet-results" aria-live="polite"></div>
       
       <p id="extraStatus" role="status"></p>
-    </div>
+    </div></div>
     <div id="toolKeyboard" class="tool-keyboard" hidden aria-label="数字键盘">
       <div class="tool-keyboard-grid">
         <button type="button" data-tool-key="7">7</button><button type="button" data-tool-key="8">8</button><button type="button" data-tool-key="9">9</button><button type="button" data-tool-key="←">←</button><button type="button" data-tool-key="4">4</button><button type="button" data-tool-key="5">5</button><button type="button" data-tool-key="6">6</button><button type="button" data-tool-key="+/-">+/-</button><button type="button" data-tool-key="1">1</button><button type="button" data-tool-key="2">2</button><button type="button" data-tool-key="3">3</button><button type="button" data-tool-key="00">00</button><button type="button" data-tool-key="完成" class="keyboard-done">完成</button><button type="button" data-tool-key="0">0</button><button type="button" data-tool-key=".">.</button><button type="button" data-tool-key="C">C</button>
@@ -174,7 +174,7 @@
         <div class="dialog-card">
             <div class="dialog-head"><div><h2>计算历史</h2><p id="storageInfo">本地保存 · 自动保留最近 1000 条</p></div><button id="closeHistoryBtn" type="button" aria-label="关闭">×</button></div>
             <div class="history-actions"><button id="clearHistoryBtn" type="button">清空历史记录</button></div>
-            <div id="fullHistory" class="full-history"></div>
+            <div id="fullHistory" class="full-history"><div id="fullHistoryContent"></div></div>
         </div>
     </div>
 
@@ -182,6 +182,6 @@
         <div class="confirm-card"><h2>清空全部历史？</h2><p>只删除本设备中的 CalcLab 历史记录，此操作不可撤销。</p><div><button id="cancelClearBtn" type="button">取消</button><button id="confirmClearBtn" class="danger" type="button">确认清空</button></div></div>
     </div>
 
-    <script src="./app.js?v=0.9.7"></script>
+    <script src="./app.js?v=0.9.8"></script>
 </body>
 </html>

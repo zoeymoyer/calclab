@@ -65,7 +65,7 @@ async function test(engine, name) {
       assert.equal(await menu.locator(".function-menu-top > button").count(),2);
       assert.ok(await menu.locator('[data-menu-extra="custom"]').isVisible());
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
-      assert.match(await page.locator(".settings-version").innerText(),/V0.9.7/);
+      assert.match(await page.locator(".settings-version").innerText(),/V0.9.8/);
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.locator("#overlayShade").isVisible()));
       const order=await page.locator(".keypad button").evaluateAll(bs=>[bs[4].id,bs[9].id,bs[14].id,bs[19].dataset.action]);
       assert.deepEqual(order,["openHistoryBtn","scienceToggle","openFunctionMenu","equals"]);
@@ -223,15 +223,36 @@ async function test(engine, name) {
         await page.waitForFunction(()=>!overlayMotion.has(functionMenu));
         const rubber=await page.evaluate(()=>{
           const sc=functionScroll,ev=(type,y)=>{const e=new Event(type,{bubbles:true,cancelable:true});Object.defineProperty(e,"touches",{value:type==="touchend"?[]:[{clientX:20,clientY:y}]});sc.dispatchEvent(e);};
-          sc.scrollTop=0;ev("touchstart",100);ev("touchmove",185);const offset=rubberOffset;ev("touchend",185);return {offset,reset:rubberOffset};
+          sc.scrollTop=0;ev("touchstart",100);ev("touchmove",185);const offset=menuElastic.offset;ev("touchend",185);return {offset,reset:menuElastic.offset};
         });
         assert.ok(rubber.offset>10&&rubber.reset===0,"menu edge rubber-band missing");
+        const spring=await page.evaluate(()=>({start:springProgress(0),end:springProgress(1),overshoot:springFrames({y:100},{y:0}).some(f=>parseFloat(f.translate.split(" ")[1])<0),areas:elasticAreas.length}));
+        assert.deepEqual(spring,{start:0,end:1,overshoot:true,areas:4});
+        // Reopening during the exit animation must cancel the old hide callback.
+        await page.evaluate(()=>{functionMenu.close();showFunctionMenu();});
+        await page.waitForFunction(()=>!overlayMotion.has(functionMenu));
+        assert.ok(await menu.isVisible());
+        await page.evaluate(()=>{functionMenu.close();});
+        await page.waitForFunction(()=>functionMenu.hidden);
+        await page.locator("#openHistoryBtn").click();
+        await page.waitForFunction(()=>!overlayMotion.has(historyDialog));
+        await page.locator("#clearHistoryBtn").click();
+        await page.waitForFunction(()=>!overlayMotion.has(confirmDialog));
+        assert.ok(await page.locator("#confirmDialog").isVisible());
+        await page.locator("#cancelClearBtn").click();
+        await page.locator("#closeHistoryBtn").click();
+        await page.waitForFunction(()=>historyDialog.hidden);
+        await page.locator("#openFunctionMenu").click();
         await page.locator('[data-menu-extra="loan"]').click();
         await page.locator('#extraFields [data-field="0"]').click();
         await page.locator('[data-tool-key="7"]').click();
         await page.locator('[data-tool-key="完成"]').click();
         await page.locator("#toolKeyboard").waitFor({state:"hidden"});
+        await page.waitForFunction(()=>!overlayMotion.has(extraDialog));
         const drag=await page.locator(".sheet-handle").boundingBox();
+        await page.mouse.move(drag.x+drag.width/2,drag.y+drag.height/2);await page.mouse.down();await page.mouse.move(drag.x+drag.width/2,drag.y+drag.height/2+16,{steps:4});
+        const following=await page.locator("#extraDialog").evaluate(e=>parseFloat(getComputedStyle(e).translate.split(" ")[1]));assert.ok(following>=12&&following<=20,"sheet not tracking finger");
+        await page.mouse.up();await page.waitForFunction(()=>!sheetRestore||sheetRestore.playState==="finished");assert.ok(await page.locator("#extraDialog").isVisible(),"small drag dismissed sheet");
         await page.mouse.move(drag.x+drag.width/2,drag.y+drag.height/2);await page.mouse.down();
         await page.mouse.move(drag.x+drag.width/2,drag.y+drag.height/2+120,{steps:8});await page.mouse.up();
         await page.locator("#extraDialog").waitFor({state:"hidden"});
