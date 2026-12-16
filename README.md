@@ -11,3 +11,8 @@
 ## 开发与发布
 
 本地预览：`python3 -m http.server 8080`。GitHub Actions 在 Chromium、WebKit 中测试计算、布局、历史和 Chromium 离线功能；通过后才发布静态页面。首次须将仓库 Settings → Pages → Source 设置为 GitHub Actions。后续使用固定网址。
+
+## V0.7.1
+- iPhone 单屏底部吸附、安全区域独立计算、缩短底部导航。
+- 首页历史靠右并按时间顺序展示，最近一条靠近计算区。
+- 增加模拟刘海与底部安全区的移动端几何回归测试；真实 iPhone 仍需实机验收。

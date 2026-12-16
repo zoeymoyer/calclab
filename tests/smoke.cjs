@@ -5,12 +5,28 @@ async function test(engine, name) {
   const browser = await engine.launch();
   try {
     for (const [width,height] of [[375,667],[390,844],[430,932],[1280,720],[1440,900]]) {
-      const context = await browser.newContext({viewport:{width,height}});
+      const mobile = width < 768;
+      const context = await browser.newContext({viewport:{width,height}, ...(mobile ? {hasTouch:true,isMobile:true,deviceScaleFactor:2} : {})});
       const page = await context.newPage();
       const errors=[];
       page.on("pageerror",e=>errors.push(e.message));
       await page.goto(url);
       await page.waitForFunction(()=>typeof evaluateExpression==="function");
+      if(mobile){
+        // Standalone iPhone inset simulation: Playwright itself does not expose real hardware cutouts.
+        await page.addStyleTag({content:":root{--test-safe-top:59px;--test-safe-bottom:34px}"});
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        const g=await page.evaluate(()=>{
+          const b=s=>document.querySelector(s).getBoundingClientRect();
+          const head=b(".top-head"), nav=b(".bottom-nav"), key=b('[data-insert="7"]'), keypad=b(".keypad"),frame=b(".app-shell"),display=b(".display-panel");
+          return {head:head.top,nav:nav.bottom,keyW:key.width,keyH:key.height,keyBottom:keypad.bottom,navTop:nav.top,frameBottom:frame.bottom,displayBottom:display.bottom,keyTop:keypad.top,headH:head.height};
+        });
+        assert.ok(g.head>=58 && g.headH>=30,"top history under status bar");
+        assert.ok(Math.abs(g.frameBottom-g.nav-34)<=2,"navigation not anchored to bottom safe area");
+        assert.ok(Math.abs(g.keyW-g.keyH)<=2,"numeric key not round");
+        assert.ok(Math.abs(g.navTop-g.keyBottom)<=2,"gap below keypad");
+        assert.ok(Math.abs(g.keyTop-g.displayBottom)<=2,"gap above keypad");
+      }
       const fx=page.locator('[data-action="science"]');
       const display=page.locator(".display-panel");
       const before=await display.boundingBox();

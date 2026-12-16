@@ -501,16 +501,18 @@ function historyRow(item, full = false) {
 }
 
 function renderRecent(items) {
-    if (!items.length) { recentHistoryEl.innerHTML = `<div class="empty-history">还没有计算历史</div>`; return; }
-    let previousDay="";const nodes=[];
-    items.slice(0,4).forEach(item => {
-        const day=dateGroup(item.createdAt);if(day!==previousDay){const title=document.createElement("div");title.className="recent-group-label";title.textContent=day;nodes.push(title);previousDay=day;}
-        const row = document.createElement("div"); row.className = "recent-row";
-        row.innerHTML = `<span class="expr"></span><span class="ans"></span>`;
-        row.querySelector(".expr").textContent = item.expression; row.querySelector(".ans").textContent = item.result;
-        row.addEventListener("click", () => restoreHistory(item)); nodes.push(row);
+    if (!items.length) { recentHistoryEl.innerHTML = '<div class="empty-history">还没有计算历史</div>'; return; }
+    let previousDay=""; const stack=document.createElement("div"); stack.className="recent-stack";
+    items.slice(0,4).reverse().forEach(item => {
+        const day=dateGroup(item.createdAt);
+        if(day!==previousDay){const title=document.createElement("div");title.className="recent-group-label";title.textContent=day;stack.append(title);previousDay=day;}
+        const row=document.createElement("div");row.className="recent-row";
+        row.innerHTML='<span class="expr"></span><span class="ans"></span>';
+        row.querySelector(".expr").textContent=item.expression;row.querySelector(".ans").textContent=item.result;
+        row.addEventListener("click",()=>restoreHistory(item));stack.append(row);
     });
-    recentHistoryEl.replaceChildren(...nodes);
+    recentHistoryEl.replaceChildren(stack);
+    requestAnimationFrame(()=>{recentHistoryEl.scrollTop=recentHistoryEl.scrollHeight;});
 }
 
 function renderFull(items, container, full) {
@@ -652,3 +654,16 @@ document.getElementById("extraClose").onclick=()=>extraDialog.close();
 document.getElementById("extraSave").onclick=async()=>{const r=calcExtra();if(!r)return;try{await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows.at(-1)[1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch{extraStatus.textContent="历史保存失败";}};
 document.getElementById("extraCopy").onclick=async()=>{const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
 document.querySelectorAll(".tool-card:not(.available)").forEach(b=>{b.disabled=true;b.title="尚未实现";});
+
+/* Measure the real standalone layout viewport; safe-area padding is handled by CSS. */
+const appFrame=document.querySelector(".app-shell");
+function syncAppHeight(){
+    if(window.matchMedia("(max-width:767px)").matches){
+        const h=appFrame.getBoundingClientRect().height;
+        if(h>0)document.documentElement.style.setProperty("--measured-app-height",h+"px");
+    }else document.documentElement.style.removeProperty("--measured-app-height");
+}
+syncAppHeight();
+if("ResizeObserver" in window)new ResizeObserver(syncAppHeight).observe(appFrame);
+window.addEventListener("resize",syncAppHeight,{passive:true});
+window.addEventListener("pageshow",syncAppHeight);
