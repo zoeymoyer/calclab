@@ -541,6 +541,8 @@ function setScience(open) {
     sciencePanel.classList.toggle("open", open);
     recentView.style.display = open ? "none" : "flex";
     sciencePanel.setAttribute("aria-hidden", String(!open));
+    document.getElementById("scienceMenuLabel").textContent = open ? "基础计算器" : "科学计算器";
+    document.getElementById("openFunctionMenu").classList.toggle("science-active",open);
 }
 
 function showPage(page) {
@@ -564,14 +566,14 @@ document.querySelectorAll("[data-action]").forEach(b => b.addEventListener("clic
     else if (action === "negate") toggleNegate();
     else if (action === "percent") insertValue("%");
     else if (action === "backspace") backspace();
-    else if (action === "science") setScience(!sciencePanel.classList.contains("open"));
+    else if (action === "science") { functionMenu.close(); setScience(!sciencePanel.classList.contains("open")); }
     else if (action === "copy") { try { await navigator.clipboard.writeText(resultEl.textContent); showTransient("已复制结果"); } catch { showTransient("当前环境无法复制"); } }
     else if (action === "equals") await commitCalculation();
 }));
 
 resultEl.addEventListener("click", async () => { try { await navigator.clipboard.writeText(resultEl.textContent); showTransient("已复制结果"); } catch { showTransient("当前环境无法复制"); } });
 document.getElementById("openHistoryBtn").addEventListener("click", () => historyDialog.showModal());
-document.getElementById("openHistoryDesktopBtn").addEventListener("click", () => historyDialog.showModal());
+
 document.getElementById("closeHistoryBtn").addEventListener("click", () => historyDialog.close());
 document.getElementById("clearHistoryBtn").addEventListener("click", () => confirmDialog.showModal());
 document.getElementById("cancelClearBtn").addEventListener("click", () => confirmDialog.close());
@@ -580,7 +582,7 @@ document.querySelectorAll(".nav-item").forEach(b => b.addEventListener("click", 
 document.querySelectorAll(".back-to-calc").forEach(b => b.addEventListener("click", () => showPage("calculator")));
 
 document.addEventListener("keydown", async e => {
-    if (calculatorPage.hidden || e.metaKey || e.ctrlKey || e.altKey || historyDialog.open || confirmDialog.open || ["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
+    if (calculatorPage.hidden || e.metaKey || e.ctrlKey || e.altKey || historyDialog.open || confirmDialog.open || document.getElementById("functionMenu").open || document.getElementById("extraDialog").open || ["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
     if (/^[0-9.]$/.test(e.key)) { e.preventDefault(); insertValue(e.key); }
     else if (["+","-","*","/","^"] .includes(e.key)) { e.preventDefault(); insertValue(e.key); }
     else if (e.key === "%") { e.preventDefault(); insertValue("%"); }
@@ -667,3 +669,27 @@ syncAppHeight();
 if("ResizeObserver" in window)new ResizeObserver(syncAppHeight).observe(appFrame);
 window.addEventListener("resize",syncAppHeight,{passive:true});
 window.addEventListener("pageshow",syncAppHeight);
+
+/* Single entry point for calculator modes and all tools. */
+const functionMenu=document.getElementById("functionMenu");
+const functionTrigger=document.getElementById("openFunctionMenu");
+function showFunctionMenu(){
+    const r=functionTrigger.getBoundingClientRect();
+    const w=window.innerWidth,h=window.innerHeight;
+    const safeTop=parseFloat(getComputedStyle(document.querySelector(".mobile-calculator")).paddingTop)||0;
+    const bottom=Math.max(8,h-r.top+6);
+    const available=Math.max(145,r.top-safeTop-12);
+    functionMenu.style.setProperty("--menu-right",Math.max(8,w-r.right)+"px");
+    functionMenu.style.setProperty("--menu-bottom",bottom+"px");
+    functionMenu.style.setProperty("--menu-height",Math.min(540,available)+"px");
+    functionMenu.showModal();
+    functionTrigger.setAttribute("aria-expanded","true");
+}
+functionTrigger.addEventListener("click",()=>{if(functionMenu.open)functionMenu.close();else showFunctionMenu();});
+functionMenu.addEventListener("close",()=>functionTrigger.setAttribute("aria-expanded","false"));
+functionMenu.addEventListener("click",e=>{if(e.target!==functionMenu)return;const r=functionMenu.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)functionMenu.close();});
+document.getElementById("quickClearHistory").addEventListener("click",()=>confirmDialog.showModal());
+document.querySelectorAll("[data-menu-extra]").forEach(b=>b.addEventListener("click",()=>{functionMenu.close();openExtra(b.dataset.menuExtra);}));
+document.querySelectorAll("[data-menu-page]").forEach(b=>b.addEventListener("click",()=>{functionMenu.close();showPage(b.dataset.menuPage);}));
+document.querySelectorAll("[data-menu-tool]").forEach(b=>b.addEventListener("click",()=>{const category=b.dataset.menuTool;functionMenu.close();showPage("tools");document.querySelector('[data-tool-category="'+category+'"]').click();if(category==="metric")document.getElementById("openMetricCompare").click();}));
+document.getElementById("checkUpdateBtn").addEventListener("click",async()=>{functionMenu.close();try{const r=await navigator.serviceWorker?.getRegistration();if(r)await r.update();}catch{}location.reload();});

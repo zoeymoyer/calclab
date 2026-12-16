@@ -12,25 +12,46 @@ async function test(engine, name) {
       page.on("pageerror",e=>errors.push(e.message));
       await page.goto(url);
       await page.waitForFunction(()=>typeof evaluateExpression==="function");
+      assert.equal(await page.locator(".bottom-nav").count(),0,"old bottom navigation still exists");
+      assert.equal(await page.locator(".top-head").count(),0,"duplicate history header");
+      const functionButton=page.locator("#openFunctionMenu"), menu=page.locator("#functionMenu");
+      const fx=page.locator('[data-action="science"]');
+      const toggleScience=async()=>{await functionButton.click();assert.ok(await menu.isVisible());await fx.click();assert.ok(!(await menu.isVisible()));};
       if(mobile){
-        // Standalone iPhone inset simulation: Playwright itself does not expose real hardware cutouts.
         await page.addStyleTag({content:":root{--test-safe-top:59px;--test-safe-bottom:34px}"});
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
         const g=await page.evaluate(()=>{
           const b=s=>document.querySelector(s).getBoundingClientRect();
-          const head=b(".top-head"), nav=b(".bottom-nav"), key=b('[data-insert="7"]'), keypad=b(".keypad"),frame=b(".app-shell"),display=b(".display-panel");
-          return {head:head.top,nav:nav.bottom,keyW:key.width,keyH:key.height,keyBottom:keypad.bottom,navTop:nav.top,frameBottom:frame.bottom,displayBottom:display.bottom,keyTop:keypad.top,headH:head.height};
+          const top=b(".top-zone"),key=b('[data-insert="7"]'),keypad=b(".keypad"),frame=b(".app-shell"),display=b(".display-panel");
+          return {top:top.top,keyW:key.width,keyH:key.height,keyBottom:keypad.bottom,frameBottom:frame.bottom,displayBottom:display.bottom,keyTop:keypad.top};
         });
-        assert.ok(g.head>=58 && g.headH>=30,"top history under status bar");
-        assert.ok(Math.abs(g.frameBottom-g.nav-34)<=2,"navigation not anchored to bottom safe area");
+        assert.ok(g.top>=58,"content under status bar");
+        assert.ok(Math.abs(g.frameBottom-g.keyBottom-34)<=2,"keypad not anchored to bottom safe area");
         assert.ok(Math.abs(g.keyW-g.keyH)<=2,"numeric key not round");
-        assert.ok(Math.abs(g.navTop-g.keyBottom)<=2,"gap below keypad");
         assert.ok(Math.abs(g.keyTop-g.displayBottom)<=2,"gap above keypad");
       }
-      const fx=page.locator('[data-action="science"]');
+      const order=await page.locator(".keypad button").evaluateAll(bs=>[bs[4].id,bs[9].id,bs[14].id,bs[19].dataset.action]);
+      assert.deepEqual(order,["openHistoryBtn","quickClearHistory","openFunctionMenu","equals"]);
+      await functionButton.click();
+      assert.ok(await menu.isVisible());
+      const menuBox=await menu.boundingBox();
+      assert.ok(menuBox.x>=0&&menuBox.y>=0&&menuBox.x+menuBox.width<=width+1&&menuBox.y+menuBox.height<=height+1,"menu clipped");
+      await page.locator('[data-menu-extra="gap"]').click();
+      assert.ok(await page.locator("#extraDialog").isVisible());
+      await page.locator("#extraClose").click();
+      await functionButton.click();
+      await page.locator('[data-menu-page="custom"]').click();
+      assert.ok(await page.locator("#customPage").isVisible());
+      await page.locator("#customPage .back-to-calc").click();
+      await page.locator("#openHistoryBtn").click();
+      assert.ok(await page.locator("#historyDialog").isVisible());
+      await page.locator("#closeHistoryBtn").click();
+      await page.locator("#quickClearHistory").click();
+      assert.ok(await page.locator("#confirmDialog").isVisible());
+      await page.locator("#cancelClearBtn").click();
       const display=page.locator(".display-panel");
       const before=await display.boundingBox();
-      await fx.click();
+      await toggleScience();
       assert.equal(await fx.getAttribute("aria-pressed"),"true");
       const panel=await page.locator("#sciencePanel").boundingBox();
       const keys=await page.locator(".science-grid button").all();
@@ -38,7 +59,7 @@ async function test(engine, name) {
       for(const key of keys){const box=await key.boundingBox();assert.ok(box&&box.height>=24&&box.y>=panel.y-1&&box.y+box.height<=panel.y+panel.height+1,`science layout ${name} ${width}x${height}`);}
       const after=await display.boundingBox();
       assert.ok(Math.abs(before.y-after.y)<=1,"display position changed");
-      await fx.click();
+      await toggleScience();
       assert.equal(await fx.getAttribute("aria-pressed"),"false");
       const size=await page.evaluate(()=>({scroll:document.documentElement.scrollHeight,height:innerHeight}));
       assert.ok(size.scroll<=size.height+1,"page scrolls");
@@ -47,11 +68,11 @@ async function test(engine, name) {
       if(width===390){
         await page.locator('[data-action="clear"]').click();
         for(const ch of ["3","0"])await page.locator('[data-insert="'+ch+'"]').click();
-        await fx.click();
+        await toggleScience();
         await page.locator('[data-sci="sin"]').click();
         assert.match(await page.locator("#expression").innerText(),/sin/);
         assert.equal(await page.locator("#liveResult").innerText(),"0.5");
-        await fx.click();
+        await toggleScience();
         await page.locator('[data-action="equals"]').click();
         await page.waitForFunction(async()=> (await getHistory()).length===1);
         await page.locator('[data-action="equals"]').click();
