@@ -1,3 +1,45 @@
+
+/* Single explicit overlay stack: no Safari native dialog top layer / focus restoration. */
+const overlayStack=[];
+const overlayShade=document.getElementById("overlayShade");
+const overlayPanels=[...document.querySelectorAll("[data-overlay]")];
+let previousMainFocus=null;
+function overlaySync(){
+    const top=overlayStack.at(-1);
+    overlayShade.hidden=!top;
+    document.querySelector(".app-shell").inert=!!top;
+    for(const panel of overlayPanels){
+        const active=panel===top;
+        panel.hidden=!active;
+        panel.inert=!active;
+        panel.toggleAttribute("open",active);
+        panel.setAttribute("aria-hidden",String(!active));
+    }
+}
+for(const panel of overlayPanels){
+    Object.defineProperty(panel,"open",{get:()=>overlayStack.includes(panel)});
+    panel.showModal=()=>{
+        if(overlayStack.at(-1)===panel)return;
+        if(!overlayStack.length)previousMainFocus=document.activeElement;
+        if(overlayStack.includes(panel))overlayStack.splice(overlayStack.indexOf(panel),1);
+        overlayStack.push(panel);overlaySync();
+        panel.focus({preventScroll:true});
+    };
+    panel.close=()=>{
+        const i=overlayStack.indexOf(panel);if(i<0)return;
+        overlayStack.splice(i,1);overlaySync();
+        panel.dispatchEvent(new Event("close"));
+        const top=overlayStack.at(-1);
+        if(top)top.focus({preventScroll:true});
+        else if(previousMainFocus?.isConnected){previousMainFocus.focus({preventScroll:true});previousMainFocus=null;}
+    };
+}
+function dismissTop(){const top=overlayStack.at(-1);if(top)top.close();}
+overlayShade.addEventListener("click",e=>{e.stopPropagation();dismissTop();});
+overlayShade.addEventListener("pointerdown",e=>e.stopPropagation());
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&overlayStack.length){e.preventDefault();e.stopImmediatePropagation();if(overlayStack.at(-1).id==="extraDialog"&&!document.getElementById("toolKeyboard").hidden)closeToolKeyboard();else dismissTop();}},true);
+overlaySync();
+
 const DB_NAME = "calclab";
 const DB_VERSION = 1;
 const HISTORY_STORE = "history";
@@ -567,9 +609,9 @@ resultEl.addEventListener("click", async () => { try { await navigator.clipboard
 document.getElementById("openHistoryBtn").addEventListener("click", () => historyDialog.showModal());
 
 document.getElementById("closeHistoryBtn").addEventListener("click", () => historyDialog.close());
-document.getElementById("clearHistoryBtn").addEventListener("click", () => confirmDialog.showModal());
-document.getElementById("cancelClearBtn").addEventListener("click", () => confirmDialog.close());
-document.getElementById("confirmClearBtn").addEventListener("click", async () => { await clearHistory(); confirmDialog.close(); });
+document.getElementById("clearHistoryBtn").addEventListener("click", e => {e.stopPropagation();confirmDialog.showModal();});
+document.getElementById("cancelClearBtn").addEventListener("click", e => {e.stopPropagation();confirmDialog.close();});
+document.getElementById("confirmClearBtn").addEventListener("click", async e => {e.stopPropagation();if(!confirmDialog.open)return;const b=e.currentTarget;if(b.disabled)return;b.disabled=true;try{await clearHistory();}catch{showTransient("清空失败");}finally{b.disabled=false;confirmDialog.close();}});
 
 document.addEventListener("keydown", async e => {
     if (calculatorPage.hidden || e.metaKey || e.ctrlKey || e.altKey || historyDialog.open || confirmDialog.open || document.getElementById("functionMenu").open || document.getElementById("extraDialog").open || ["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
@@ -625,25 +667,36 @@ const extraConfig={
  custom:{title:"自定义公式",hint:"使用变量 A、B 和 + − × ÷ ^ ( )。例如 (B-A)/B*100；单位仅用于显示。",fields:[{label:"公式",type:"text",value:"(B-A)/B*100"},number("A"),number("B"),choice("结果单位",[["%","%"],["pp","pp"],["","无单位"],["元","元"]])],calc:([formula,a,b,u])=>{if(!/^[AB0-9.\s+\-−×÷*/^()]+$/i.test(formula)||formula.length>180)throw Error("公式仅支持 A、B、数字及基本运算");const exp=formula.toUpperCase().replace(/A/g,"("+a+")").replace(/B/g,"("+b+")");const result=evaluateExpression(exp);if(result===null||!Number.isFinite(result))throw Error("公式无效");return [["计算结果",formatNumber(result)+u]];}}
 };
 let activeExtra=null,activeToolInput=null,replaceToolInput=false;
-function closeToolKeyboard(){toolKeyboard.hidden=true;activeToolInput=null;extraFields.querySelectorAll(".sheet-row.active").forEach(x=>x.classList.remove("active"));}
-function focusToolInput(inp){activeToolInput=inp;replaceToolInput=true;extraFields.querySelectorAll(".sheet-row.active").forEach(x=>x.classList.remove("active"));inp.closest(".sheet-row").classList.add("active");toolKeyboard.hidden=false;inp.scrollIntoView({block:"nearest",inline:"nearest"});}
+function closeToolKeyboard(){
+    toolKeyboard.hidden=true;activeToolInput=null;replaceToolInput=false;
+    extraFields.querySelectorAll(".sheet-row.active").forEach(x=>x.classList.remove("active"));
+    if(extraDialog.open&&document.activeElement?.closest("#toolKeyboard"))extraDialog.focus({preventScroll:true});
+}
+function focusToolInput(inp){
+    if(!extraDialog.open||!inp.isConnected)return;
+    if(activeToolInput!==inp){activeToolInput=inp;replaceToolInput=true;}
+    extraFields.querySelectorAll(".sheet-row.active").forEach(x=>x.classList.remove("active"));
+    const row=inp.closest(".sheet-row");row.classList.add("active");toolKeyboard.hidden=false;
+    requestAnimationFrame(()=>{if(activeToolInput!==inp)return;const body=extraDialog.querySelector(".sheet-body"),r=row.getBoundingClientRect(),b=body.getBoundingClientRect();if(r.bottom>b.bottom)body.scrollTop+=r.bottom-b.bottom+8;else if(r.top<b.top)body.scrollTop-=b.top-r.top+8;});
+}
 function setUnitOptions(kind,values){const inputs=extraFields.querySelectorAll("[data-field]");for(const [i,defaultIndex] of [[2,0],[3,1]]){const sel=inputs[i],opts=unitChoices(kind);sel.replaceChildren(...opts.map(([value,label])=>new Option(label,value)));sel.value=opts.some(x=>x[0]===values?.[i])?values[i]:opts[Math.min(defaultIndex,opts.length-1)][0];}}
 function updateMetricFields(){const inputs=extraFields.querySelectorAll("[data-field]"),mode=inputs[0].value,type=inputs[3].value;inputs[1].closest(".sheet-row").querySelector(".sheet-label").textContent=mode==="normal"?"当前值":"本期";inputs[2].closest(".sheet-row").querySelector(".sheet-label").textContent=mode==="normal"?"对比值":mode==="yoy"?"同期":"上期";for(const i of [1,2])inputs[i].closest(".sheet-row").querySelector(".sheet-unit").textContent=unitNames[type]||"";}
 function openExtra(key,values){
     const cfg=extraConfig[key];if(!cfg)return;activeExtra=key;closeToolKeyboard();
     document.getElementById("extraTitle").textContent=cfg.title;document.getElementById("extraHint").textContent=cfg.hint;extraFields.replaceChildren();extraStatus.textContent="";
     cfg.fields.forEach((field,i)=>{
-        const row=document.createElement("label");row.className="sheet-row";const label=document.createElement("span");label.className="sheet-label";label.textContent=field.label;row.append(label);
+        const row=document.createElement("div");row.className="sheet-row";const label=document.createElement("span");label.className="sheet-label";label.textContent=field.label;row.append(label);
         const control=document.createElement("span");control.className="sheet-control";
-        const inp=document.createElement(field.type==="select"?"select":"input");inp.dataset.field=String(i);inp.setAttribute("aria-label",field.label);
+        const inp=document.createElement(field.type==="number"?"button":field.type==="select"?"select":"input");inp.dataset.field=String(i);inp.setAttribute("aria-label",field.label);
         if(field.type==="select"){for(const [value,name] of field.options)inp.add(new Option(name,value));}
-        else{inp.type=field.type==="date"?"date":"text";if(field.type==="number"){inp.readOnly=true;inp.inputMode="none";inp.placeholder="0";inp.className="sheet-number";inp.addEventListener("click",()=>focusToolInput(inp));}else{inp.addEventListener("focus",closeToolKeyboard);}}
+        else if(field.type==="number"){inp.type="button";inp.className="sheet-number";inp.addEventListener("click",()=>focusToolInput(inp));}else{inp.type=field.type==="date"?"date":"text";inp.addEventListener("focus",closeToolKeyboard);}
         inp.value=values?.[i]??(typeof field.value==="function"?field.value():field.value);
+        if(field.type==="number")renderToolNumber(inp);
         inp.addEventListener("input",()=>{if(key==="metric")updateMetricFields();if(key==="unit"&&i===0)setUnitOptions(inp.value);calcExtra();});
         inp.addEventListener("change",()=>{if(key==="metric")updateMetricFields();calcExtra();});
         if(field.type==="select")inp.addEventListener("focus",closeToolKeyboard);
         control.append(inp);const unit=document.createElement("span");unit.className="sheet-unit";unit.textContent=field.unit||"";control.append(unit);row.append(control);extraFields.append(row);
-        if(field.type==="number")row.addEventListener("click",e=>{if(e.target!==inp)focusToolInput(inp);});
+        if(field.type==="number")row.addEventListener("click",e=>{if(!inp.contains(e.target))focusToolInput(inp);});
     });
     if(key==="unit")setUnitOptions(extraFields.querySelector("[data-field='0']").value,values);
     if(key==="metric")updateMetricFields();
@@ -659,6 +712,7 @@ function calcExtra(){
         const rows=cfg.calc(values);rows.forEach(([k,v])=>{const row=document.createElement("div");row.className="sheet-row result-row";const label=document.createElement("span"),val=document.createElement("strong");label.textContent=k;val.textContent=v;row.append(label,val);extraResult.append(row);});return {values,rows};
     }catch(e){const row=document.createElement("div");row.className="sheet-placeholder";row.textContent=e.message;extraResult.append(row);return null;}
 }
+function renderToolNumber(inp){inp.textContent=inp.value||"0";inp.classList.toggle("is-placeholder",!inp.value);}
 function toolKey(k){
     const inp=activeToolInput;if(!inp)return;if(k==="完成"){closeToolKeyboard();return;}
     let v=inp.value;
@@ -667,11 +721,13 @@ function toolKey(k){
     else if(k==="+/-"){v=v.startsWith("-")?v.slice(1):"-"+v;replaceToolInput=false;}
     else if(/^(?:\d|00|\.)$/.test(k)){if(replaceToolInput){v="";replaceToolInput=false;}if(k==="."&&v.includes("."))return;if(k==="."&&(v===""||v==="-"))v+="0";if(v==="0"&&k!==".")v="";if(v.length+k.length>20)return;v+=k;if(/^0\d/.test(v))v=String(Number(v));}
     else return;
-    inp.value=v;calcExtra();
+    inp.value=v;renderToolNumber(inp);calcExtra();
 }
 toolKeyboard.querySelectorAll("[data-tool-key]").forEach(b=>b.addEventListener("click",()=>toolKey(b.dataset.toolKey)));
 extraDialog.addEventListener("keydown",e=>{if(!activeToolInput||e.ctrlKey||e.metaKey||e.altKey)return;const key=e.key==="Backspace"?"←":e.key==="Enter"?"完成":e.key==="-"?"+/-":e.key==="Delete"?"C":e.key;if(/^[0-9.]$/.test(key)||["←","完成","+/-","C"].includes(key)){e.preventDefault();toolKey(key);}});
 extraDialog.addEventListener("close",closeToolKeyboard);
+extraDialog.querySelector(".sheet-handle").addEventListener("click",()=>extraDialog.close());
+extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")&&activeToolInput)closeToolKeyboard();});
 document.getElementById("extraClose").onclick=()=>extraDialog.close();
 document.getElementById("extraSave").onclick=async()=>{const r=calcExtra();if(!r)return;try{await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch{extraStatus.textContent="历史保存失败";}};
 document.getElementById("extraCopy").onclick=async()=>{const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
@@ -706,7 +762,7 @@ function showFunctionMenu(){
 }
 functionTrigger.addEventListener("click",()=>{if(functionMenu.open)functionMenu.close();else showFunctionMenu();});
 functionMenu.addEventListener("close",()=>functionTrigger.setAttribute("aria-expanded","false"));
-functionMenu.addEventListener("click",e=>{if(e.target!==functionMenu)return;const r=functionMenu.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)functionMenu.close();});
-document.getElementById("quickClearHistory").addEventListener("click",()=>confirmDialog.showModal());
+
+document.getElementById("quickClearHistory").addEventListener("click",e=>{e.stopPropagation();if(!overlayStack.length)confirmDialog.showModal();});
 document.querySelectorAll("[data-menu-extra]").forEach(b=>b.addEventListener("click",()=>{functionMenu.close();openExtra(b.dataset.menuExtra);}));
 document.getElementById("checkUpdateBtn").addEventListener("click",async()=>{functionMenu.close();try{const r=await navigator.serviceWorker?.getRegistration();if(r)await r.update();}catch{}location.reload();});

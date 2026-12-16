@@ -1,5 +1,5 @@
-const CACHE = 'calclab-v0.9.0';
-const CORE = ['./index.html','./style.css?v=0.9.0','./app.js?v=0.9.0','./manifest.webmanifest','./icons/icon-192.png','./icons/icon.svg'];
+const CACHE = 'calclab-v0.9.1';
+const CORE = ['./index.html','./style.css?v=0.9.1','./app.js?v=0.9.1','./manifest.webmanifest','./icons/icon-192.png','./icons/icon.svg'];
 self.addEventListener('install', e => e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(CORE);await self.skipWaiting();})()));
 self.addEventListener('activate', e => e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith('calclab-')&&k!==CACHE)await caches.delete(k);await self.clients.claim();})()));
 self.addEventListener('fetch',e=>{

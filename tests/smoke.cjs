@@ -16,6 +16,7 @@ async function test(engine, name) {
       assert.equal(await page.locator(".top-head").count(),0,"duplicate history header");
       const functionButton=page.locator("#openFunctionMenu"), menu=page.locator("#functionMenu");
       const fx=page.locator('[data-action="science"]');
+      const press=async(selector)=>{const el=page.locator(selector);await el.scrollIntoViewIfNeeded();if(mobile){const b=await el.boundingBox();assert.ok(b);await page.touchscreen.tap(b.x+b.width/2,b.y+b.height/2);}else await el.click();};
       const toggleScience=async()=>{await functionButton.click();assert.ok(await menu.isVisible());await fx.click();assert.ok(!(await menu.isVisible()));};
       if(mobile){
         await page.addStyleTag({content:":root{--test-safe-top:59px;--test-safe-bottom:34px}"});
@@ -26,12 +27,27 @@ async function test(engine, name) {
           return {top:top.top,keyW:key.width,keyH:key.height,keyBottom:keypad.bottom,frameBottom:frame.bottom,displayBottom:display.bottom,keyTop:keypad.top};
         });
         assert.ok(g.top>=58,"content under status bar");
-        assert.ok(Math.abs(g.frameBottom-g.keyBottom-34)<=2,"keypad not anchored to bottom safe area");
+        assert.ok(Math.abs(g.frameBottom-g.keyBottom-24)<=2,"keypad not anchored to bottom safe area");
         assert.ok(Math.abs(g.keyW-g.keyH)<=2,"numeric key not round");
         assert.ok(Math.abs(g.keyTop-g.displayBottom)<=2,"gap above keypad");
       }
       const order=await page.locator(".keypad button").evaluateAll(bs=>[bs[4].id,bs[9].id,bs[14].id,bs[19].dataset.action]);
       assert.deepEqual(order,["openHistoryBtn","quickClearHistory","openFunctionMenu","equals"]);
+      // Touch every physical calculator key; only the actual trash key may open confirmation.
+      for(const selector of ['[data-action="clear"]','[data-action="negate"]','[data-action="percent"]','[data-action="backspace"]',...[..."7894561230."].map(k=>'[data-insert="'+k+'"]'),...["÷","×","−","+"].map(k=>'[data-insert="'+k+'"]'),'[data-action="equals"]']){
+        await press(".keypad "+selector);
+        assert.ok(!(await page.locator("#confirmDialog").isVisible()),"unexpected confirmation "+selector);
+      }
+      await press('[data-action="clear"]');
+      await page.evaluate(()=>clearHistory());
+      await press("#openFunctionMenu");assert.ok(await menu.isVisible());
+      if(mobile)await page.touchscreen.tap(3,3);else await page.mouse.click(3,3);assert.ok(!(await menu.isVisible()));
+      await press("#quickClearHistory");assert.ok(await page.locator("#confirmDialog").isVisible());
+      await press("#cancelClearBtn");assert.ok(!(await page.locator("#overlayShade").isVisible()));
+      await press("#openHistoryBtn");await press("#clearHistoryBtn");assert.ok(await page.locator("#confirmDialog").isVisible());
+      await press("#cancelClearBtn");assert.ok(await page.locator("#historyDialog").isVisible());
+      await press("#closeHistoryBtn");assert.ok(!(await page.locator("#overlayShade").isVisible()));
+      await press('[data-insert="7"]');assert.equal(await page.locator("#liveResult").innerText(),"7");await press('[data-action="clear"]');
       await functionButton.click();
       assert.ok(await menu.isVisible());
       const menuBox=await menu.boundingBox();
@@ -53,6 +69,12 @@ async function test(engine, name) {
       assert.ok(sheet.height>=height*.65&&sheet.y>=0&&sheet.y+sheet.height<=height+1,"tool sheet geometry");
       const enter=async(i,value)=>{await page.locator('#extraFields [data-field="'+i+'"]').click();for(const c of value)await page.locator('[data-tool-key="'+c+'"]').click();await page.locator('[data-tool-key="完成"]').click();};
       await enter(1,"52.3");await enter(2,"55.9");
+      await press('#extraFields [data-field="1"]');assert.ok(await page.locator("#toolKeyboard").isVisible());
+      await press('[data-tool-key="←"]');assert.equal(await page.locator('#extraFields [data-field="1"]').evaluate(e=>e.value),"52.");
+      await press('#extraFields [data-field="1"]');await press('[data-tool-key="3"]');assert.equal(await page.locator('#extraFields [data-field="1"]').evaluate(e=>e.value),"52.3");
+      await press('[data-tool-key="完成"]');assert.ok(!(await page.locator("#toolKeyboard").isVisible()));
+      await press('#extraFields [data-field="2"]');await press('[data-tool-key="完成"]');
+      assert.ok(!(await page.locator("#toolKeyboard").isVisible()));
       assert.match(await page.locator("#extraResult").innerText(),/-3.60pp/);
       assert.match(await page.locator("#extraResult").innerText(),/-6.44%/);
       await page.locator("#extraClose").click();

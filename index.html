@@ -7,15 +7,15 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="CalcLab">
-    <title>CalcLab V0.9.0</title>
+    <title>CalcLab V0.9.1</title>
     
     
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" href="./icons/icon-192.png">
-    <link rel="stylesheet" href="./style.css?v=0.9.0">
+    <link rel="stylesheet" href="./style.css?v=0.9.1">
 </head>
 <body>
-    <div class="desktop-version">V0.9.0</div>
+    <div class="desktop-version">V0.9.1</div>
     <main class="app-shell">
         <section id="calculatorPage" class="calculator-page">
             <div class="mobile-calculator">
@@ -111,7 +111,8 @@
 
     </main>
 
-    <dialog id="functionMenu" class="function-menu" aria-label="计算功能">
+    <div id="overlayShade" hidden aria-hidden="true"></div>
+    <div id="functionMenu" class="function-menu" aria-label="计算功能" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
   <div class="function-menu-top">
     <button type="button" data-action="science" aria-pressed="false" class="menu-shortcut"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="currentColor" stroke="none"><circle cx="5" cy="5" r="2.4"/><circle cx="12" cy="5" r="2.4"/><circle cx="19" cy="5" r="2.4"/><circle cx="5" cy="12" r="2.4"/><circle cx="12" cy="12" r="2.4"/><circle cx="19" cy="12" r="2.4"/><circle cx="5" cy="19" r="2.4"/><circle cx="12" cy="19" r="2.4"/><circle cx="19" cy="19" r="2.4"/></g></svg><span id="scienceMenuLabel">科学计算器</span></button>
     <button type="button" data-menu-extra="custom" class="menu-shortcut"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5zM8 12h8m-4-4v8"/></svg><span>自定义公式</span></button>
@@ -135,13 +136,13 @@
     <button type="button" disabled><span>⇄</span>汇率换算 <small>待开发</small></button>
     <button type="button" disabled><span>¥</span>人民币大写 <small>待开发</small></button>
     <div class="menu-section-label">设置</div>
-    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.9.0</small></button>
+    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.9.1</small></button>
   </div>
-</dialog>
-    <dialog id="extraDialog" class="tool-sheet" aria-labelledby="extraTitle">
+</div>
+    <div id="extraDialog" class="tool-sheet" aria-labelledby="extraTitle" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
   <div class="sheet-frame">
-    <div class="sheet-handle" aria-hidden="true"></div>
-    <header class="sheet-head"><h2 id="extraTitle"></h2><button id="extraClose" class="sheet-close" type="button" aria-label="关闭工具">×</button></header>
+    <button type="button" class="sheet-handle" aria-label="收起工具"></button>
+    <header class="sheet-head"><h2 id="extraTitle"></h2><button id="extraClose" class="sheet-close" type="button" aria-label="返回计算器">‹</button></header>
     <div class="sheet-body">
       <div id="extraFields" class="sheet-group"></div>
       <p id="extraHint" class="sheet-hint"></p>
@@ -156,19 +157,19 @@
       </div>
     </div>
   </div>
-</dialog>
-    <dialog id="historyDialog" class="history-dialog">
+</div>
+    <div id="historyDialog" class="history-dialog" aria-label="计算历史" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
         <div class="dialog-card">
             <div class="dialog-head"><div><h2>计算历史</h2><p id="storageInfo">本地保存 · 自动保留最近 1000 条</p></div><button id="closeHistoryBtn" type="button" aria-label="关闭">×</button></div>
             <div class="history-actions"><button id="clearHistoryBtn" type="button">清空历史记录</button></div>
             <div id="fullHistory" class="full-history"></div>
         </div>
-    </dialog>
+    </div>
 
-    <dialog id="confirmDialog" class="confirm-dialog">
+    <div id="confirmDialog" class="confirm-dialog" aria-label="清空历史确认" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
         <div class="confirm-card"><h2>清空全部历史？</h2><p>只删除本设备中的 CalcLab 历史记录，此操作不可撤销。</p><div><button id="cancelClearBtn" type="button">取消</button><button id="confirmClearBtn" class="danger" type="button">确认清空</button></div></div>
-    </dialog>
+    </div>
 
-    <script src="./app.js?v=0.9.0"></script>
+    <script src="./app.js?v=0.9.1"></script>
 </body>
 </html>
