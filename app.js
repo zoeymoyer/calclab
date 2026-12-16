@@ -16,8 +16,6 @@ let selectedTokenIndex = -1;
 let replaceSelectedOnNumber = true;
 
 const calculatorPage = document.getElementById("calculatorPage");
-const toolsPage = document.getElementById("toolsPage");
-const customPage = document.getElementById("customPage");
 const expressionEl = document.getElementById("expression");
 const resultEl = document.getElementById("liveResult");
 const errorEl = document.getElementById("errorText");
@@ -475,7 +473,7 @@ function groupHistory(items) {
 }
 
 function restoreHistory(item) {
-    if(item.type==="metric"&&item.metadata?.mode){if(historyDialog.open)historyDialog.close();showPage("tools");document.querySelector('[data-tool-category="metric"]').click();metricCard.hidden=false;metricCurrent.value=item.metadata.a;metricPrevious.value=item.metadata.b;metricUnitType.value=item.metadata.type;document.querySelector(`[data-compare-mode="${item.metadata.mode}"]`).click();return;}
+    if(item.type==="metric"&&item.metadata?.mode){if(historyDialog.open)historyDialog.close();const m=item.metadata;openExtra("metric",[m.mode,m.a,m.b,m.type]);return;}
     if(item.type==="extra"&&item.metadata?.key){if(historyDialog.open)historyDialog.close();openExtra(item.metadata.key,item.metadata.values);return;}
     if(item.type!=="basic"){showTransient("该旧记录仅供查看");return;}
     if (item.metadata?.tokens?.length) setTokens(item.metadata.tokens);
@@ -545,12 +543,6 @@ function setScience(open) {
     document.getElementById("openFunctionMenu").classList.toggle("science-active",open);
 }
 
-function showPage(page) {
-    calculatorPage.hidden = page !== "calculator";
-    toolsPage.hidden = page !== "tools";
-    customPage.hidden = page !== "custom";
-    document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
-}
 
 expressionEl.addEventListener("click", e => {
     const tokenEl = e.target.closest(".expr-token");
@@ -578,8 +570,6 @@ document.getElementById("closeHistoryBtn").addEventListener("click", () => histo
 document.getElementById("clearHistoryBtn").addEventListener("click", () => confirmDialog.showModal());
 document.getElementById("cancelClearBtn").addEventListener("click", () => confirmDialog.close());
 document.getElementById("confirmClearBtn").addEventListener("click", async () => { await clearHistory(); confirmDialog.close(); });
-document.querySelectorAll(".nav-item").forEach(b => b.addEventListener("click", () => showPage(b.dataset.page)));
-document.querySelectorAll(".back-to-calc").forEach(b => b.addEventListener("click", () => showPage("calculator")));
 
 document.addEventListener("keydown", async e => {
     if (calculatorPage.hidden || e.metaKey || e.ctrlKey || e.altKey || historyDialog.open || confirmDialog.open || document.getElementById("functionMenu").open || document.getElementById("extraDialog").open || ["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
@@ -590,72 +580,101 @@ document.addEventListener("keydown", async e => {
     else if (e.key === "Enter" || e.key === "=") { e.preventDefault(); await commitCalculation(); }
 });
 
-// tools
-const toolTabs = document.querySelectorAll("[data-tool-category]");
-const toolPanels = document.querySelectorAll("[data-tool-panel]");
-toolTabs.forEach(tab => tab.addEventListener("click", () => {
-    toolTabs.forEach(x => x.classList.toggle("active", x === tab));
-    toolPanels.forEach(p => p.hidden = p.dataset.toolPanel !== tab.dataset.toolCategory);
-}));
-
-let compareMode = "mom";
-const metricCard = document.getElementById("metricCompareCard");
-const metricCurrent = document.getElementById("metricCurrent");
-const metricPrevious = document.getElementById("metricPrevious");
-const metricUnitType = document.getElementById("metricUnitType");
-function compareText() { return compareMode === "mom" ? "环比" : compareMode === "yoy" ? "同比" : "对比"; }
-function signed(v) { return `${v > 0 ? "+" : ""}${v.toFixed(2)}`; }
-function calculateMetric() {
-    const a = Number(metricCurrent.value), b = Number(metricPrevious.value), type = metricUnitType.value;
-    if (!metricCurrent.value.trim() || !metricPrevious.value.trim() || !Number.isFinite(a) || !Number.isFinite(b)) { for(const id of ["metricAbs","metricRel","metricSummary"])document.getElementById(id).textContent="—";return null;}
-    const abs = a - b, rel = b === 0 ? null : abs / b * 100;
-    const absText = type === "percent" ? `${signed(abs)}pp` : type === "currency" ? `${abs >= 0 ? "+" : "-"}¥${Math.abs(abs).toLocaleString("zh-CN", {maximumFractionDigits:2})}` : `${abs > 0 ? "+" : ""}${abs.toLocaleString("zh-CN", {maximumFractionDigits:6})}`;
-    const relText = rel === null ? "无法计算" : `${signed(rel)}%`;
-    document.getElementById("metricAbs").textContent = absText; document.getElementById("metricRel").textContent = relText;
-    const dir = abs > 0 ? "提升" : abs < 0 ? "下降" : "持平";
-    const summary = abs === 0 ? `${compareText()}持平` : rel === null ? `${compareText()}${dir} ${absText.replace(/^[+-]/,"")}；对比期为0` : `${compareText()}${dir} ${absText.replace(/^[+-]/,"")}，相对${rel>=0?"提升":"下降"} ${Math.abs(rel).toFixed(2)}%`;
-    document.getElementById("metricSummary").textContent = summary;
-    return {a,b,type,abs,rel,absText,relText,summary};
-}
-document.getElementById("openMetricCompare").addEventListener("click", () => { metricCard.hidden = false; calculateMetric(); });
-document.getElementById("closeMetricCompare").addEventListener("click", () => metricCard.hidden = true);
-document.querySelectorAll("[data-compare-mode]").forEach(b => b.addEventListener("click", () => {
-    compareMode = b.dataset.compareMode; document.querySelectorAll("[data-compare-mode]").forEach(x => x.classList.toggle("active", x === b));
-    document.getElementById("metricTitle").textContent = compareMode === "mom" ? "环比计算" : compareMode === "yoy" ? "同比计算" : "普通对比";
-    document.getElementById("currentLabel").textContent = compareMode === "normal" ? "当前值" : "本期";
-    document.getElementById("previousLabel").textContent = compareMode === "yoy" ? "同期" : compareMode === "mom" ? "上期" : "对比值";
-    calculateMetric();
-}));
-[metricCurrent, metricPrevious, metricUnitType].forEach(el => { el.addEventListener("input", calculateMetric); el.addEventListener("change", calculateMetric); });
-document.getElementById("copyMetricSummary").addEventListener("click", async () => { const r = calculateMetric(); if (!r) return; try { await navigator.clipboard.writeText(r.summary); } catch {} });
-document.getElementById("saveMetricHistory").addEventListener("click", async () => { const r = calculateMetric(); if (!r) return; const suffix = r.type === "percent" ? "%" : r.type === "currency" ? "元" : ""; await addHistory({expression: `${compareText()}：${r.a}${suffix} vs ${r.b}${suffix}`, result: `${r.absText} / ${r.relText}`, createdAt: Date.now(), type: "metric",metadata:{mode:compareMode,a:r.a,b:r.b,type:r.type}}); showTransient("已保存到历史"); });
-
 angleBtn.textContent = angleMode === "deg" ? "Deg" : "Rad";
 setExpression("");
 openDb().then(refreshHistory).catch(() => showTransient("历史存储初始化失败"));
 
 if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>{}));
 
-const extraDialog=document.getElementById("extraDialog"), extraFields=document.getElementById("extraFields"), extraResult=document.getElementById("extraResult"), extraStatus=document.getElementById("extraStatus");
-const todayISO=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
+
+/* Independent tool sheets: one view per calculator, no old tool pages. */
+const extraDialog=document.getElementById("extraDialog"),extraFields=document.getElementById("extraFields"),extraResult=document.getElementById("extraResult"),extraStatus=document.getElementById("extraStatus"),toolKeyboard=document.getElementById("toolKeyboard");
+const todayISO=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");};
 const days=d=>Date.parse(d+"T00:00:00Z")/86400000;
 const iso=n=>new Date(n*86400000).toISOString().slice(0,10);
-const pct=n=>`${n.toFixed(2)}%`;
+const pct=n=>n.toFixed(2)+"%";
+const money=n=>new Intl.NumberFormat("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2}).format(n)+" 元";
+const number=(label,unit="",value="")=>({label,type:"number",unit,value});
+const choice=(label,options,value=options[0][0])=>({label,type:"select",options,value});
+const date=(label,value=todayISO)=>({label,type:"date",value});
+const signed=(v,suffix="",digits=2)=>(v>0?"+":"")+v.toFixed(digits)+suffix;
+const modeNames={mom:"环比",yoy:"同比",normal:"普通对比"};
+const unitNames={percent:"%",number:"",currency:"元"};
+function loanValues(p,n,annual,method){
+    if(!(p>0)||!Number.isInteger(n)||n<1||n>1200||annual<0||annual>1000)throw Error("请检查金额、期限和利率");
+    const r=annual/1200;
+    const monthly=r===0?p/n:p*r/(-Math.expm1(-n*Math.log1p(r)));
+    const total=method==="principal"?p+p*r*(n+1)/2:monthly*n;
+    const first=method==="principal"?p/n+p*r:monthly,last=method==="principal"?p/n+p/n*r:monthly;
+    return {total,interest:total-p,first,last,ear:Math.expm1(12*Math.log1p(r))*100};
+}
+const units={length:[["m","米",1],["km","千米",1000],["cm","厘米",.01],["mm","毫米",.001],["mi","英里",1609.344],["ft","英尺",.3048],["in","英寸",.0254]],mass:[["kg","千克",1],["g","克",.001],["t","吨",1000],["lb","磅",.45359237],["oz","盎司",.028349523125]],area:[["m2","平方米",1],["km2","平方千米",1e6],["ha","公顷",1e4],["mu","亩",2000/3],["ft2","平方英尺",.09290304]],temperature:[["c","摄氏度"],["f","华氏度"],["k","开尔文"]]};
+const unitChoices=kind=>units[kind].map(([id,name])=>[id,name]);
 const extraConfig={
- gap:{title:"完成率 / 缺口率",hint:"缺口率 =（目标 − 实际）÷ 目标",fields:[["实际值","number","9952"],["目标值","number","10000"]],calc:([a,b])=>{if(b<=0)throw Error("目标值必须大于 0");return [["差值",formatNumber(a-b)],["完成率",pct(a/b*100)],[a>b?"超额值":"缺口值",formatNumber(Math.abs(a-b))],[a>b?"超额率":"缺口率",pct(Math.abs(a-b)/b*100)]];}},
- share:{title:"占比 / 转化率 / QC",hint:"A ÷ B，结果按百分比显示",fields:[["A（部分 / Q）","number",""],["B（整体 / C）","number",""]],calc:([a,b])=>{if(b===0)throw Error("分母不能为 0");return [["比率",pct(a/b*100)],["倍数",formatNumber(a/b)]];}},
- dateadd:{title:"日期 ± N 天",hint:"按自然日计算，正数向后、负数向前",fields:[["起始日期","date",todayISO],["加减天数","number","100"]],calc:([d,n])=>{if(!Number.isInteger(n))throw Error("请输入整数天数");const x=days(d)+n;return [["结果日期",iso(x)],["星期",new Date(x*86400000).toLocaleDateString("zh-CN",{weekday:"long",timeZone:"UTC"})]];}},
- datediff:{title:"日期间隔 / 距今",hint:"默认结束日为今天；不含起始日，按自然日相减",fields:[["起始日期","date",todayISO],["结束日期","date",todayISO]],calc:([a,b])=>{const d=days(b)-days(a);return [["日期差",`${d} 天`],[d<0?"距离起始日还有": "相隔",`${Math.abs(d)} 天`],["包含首尾两日",`${Math.abs(d)+1} 天`]];}},
- year:{title:"年度进度",hint:"按完整自然日计算进度，不含所选日期当天",fields:[["日期","date",todayISO]],calc:([d])=>{const y=Number(d.slice(0,4)),start=days(`${y}-01-01`),end=days(`${y+1}-01-01`),n=days(d)-start,len=end-start;return [["今年第几天",`${n+1} / ${len}`],["已完整过去",`${n} 天`],["今年剩余（不含当天）",`${len-n-1} 天`],["年度进度",pct(n/len*100)]];}}
+ metric:{title:"同比 / 环比",hint:"绝对变化 = 本期 − 对比期；相对变化 = 绝对变化 ÷ 对比期。百分比指标的绝对变化使用 pp。",fields:[choice("对比方式",[["mom","环比"],["yoy","同比"],["normal","普通对比"]]),number("本期","%",""),number("上期","%",""),choice("指标类型",[["percent","百分比 %"],["number","普通数值"],["currency","金额 元"]])],calc:([mode,a,b,type])=>{const d=a-b,rel=b===0?null:d/b*100,abs=type==="percent"?signed(d,"pp"):type==="currency"?signed(d," 元"):((d>0?"+":"")+formatNumber(d));return [["绝对变化",abs],["相对变化",rel===null?"无法计算（对比期为 0）":signed(rel,"%")],["结果描述",modeNames[mode]+(d===0?"持平":d>0?"提升 ":"下降 ")+(d===0?"":abs.replace(/^[+-]/,""))+(rel===null?"；对比期为 0":"，相对变化 "+signed(rel,"%"))]];}},
+ gap:{title:"完成率 / 缺口率",hint:"缺口率 =（目标 − 实际）÷ 目标",fields:[number("实际值"),number("目标值")],calc:([a,b])=>{if(b<=0)throw Error("目标值必须大于 0");return [["差值",formatNumber(a-b)],["完成率",pct(a/b*100)],[a>b?"超额值":"缺口值",formatNumber(Math.abs(a-b))],[a>b?"超额率":"缺口率",pct(Math.abs(a-b)/b*100)]];}},
+ share:{title:"占比 / 转化率 / QC",hint:"A ÷ B，结果按百分比显示",fields:[number("A（部分 / Q）"),number("B（整体 / C）")],calc:([a,b])=>{if(b===0)throw Error("分母不能为 0");return [["比率",pct(a/b*100)],["倍数",formatNumber(a/b)]];}},
+ dateadd:{title:"日期加减",hint:"按自然日计算，正数向后、负数向前",fields:[date("起始日期"),number("加减天数","天","0")],calc:([d,n])=>{if(!Number.isInteger(n))throw Error("请输入整数天数");const x=days(d)+n;return [["结果日期",iso(x)],["星期",new Date(x*86400000).toLocaleDateString("zh-CN",{weekday:"long",timeZone:"UTC"})]];}},
+ datediff:{title:"日期间隔 / 距今",hint:"默认结束日为今天；不含起始日，按自然日相减",fields:[date("起始日期"),date("结束日期")],calc:([a,b])=>{const d=days(b)-days(a);return [["日期差",d+" 天"],[d<0?"距离起始日还有":"相隔",Math.abs(d)+" 天"],["包含首尾两日",Math.abs(d)+1+" 天"]];}},
+ year:{title:"年度进度",hint:"按完整自然日计算进度，不含所选日期当天",fields:[date("日期")],calc:([d])=>{const y=Number(d.slice(0,4)),start=days(y+"-01-01"),end=days((y+1)+"-01-01"),n=days(d)-start,len=end-start;return [["今年第几天",(n+1)+" / "+len],["已完整过去",n+" 天"],["今年剩余（不含当天）",(len-n-1)+" 天"],["年度进度",pct(n/len*100)]];}},
+ age:{title:"年龄 / 生日",hint:"按公历周岁计算；2 月 29 日生日在非闰年按 2 月 28 日计算倒计时。",fields:[date("出生日期",""),date("计算日期")],calc:([birth,now])=>{if(days(birth)>days(now))throw Error("出生日期不能晚于计算日期");const y=+now.slice(0,4),by=+birth.slice(0,4),m=+birth.slice(5,7),d=+birth.slice(8,10);const birthday=year=>iso(Date.UTC(year,m-1,Math.min(d,new Date(Date.UTC(year,m,0)).getUTCDate()))/86400000);let next=birthday(y),age=y-by-(now<next?1:0);if(next<now)next=birthday(y+1);return [["周岁",age+" 岁"],["出生至今",days(now)-days(birth)+" 天"],["下次生日",next],["生日倒计时",days(next)-days(now)+" 天"]];}},
+ loan:{title:"贷款计算器",hint:"按月还款、固定年利率、无其他费用计算。有效年化 = (1 + 月利率)¹² − 1。",fields:[number("贷款金额","元"),number("贷款期限","月"),number("年利率","%"),choice("还款方式",[["annuity","等额本息"],["principal","等额本金"]])],calc:([p,n,a,m])=>{const r=loanValues(p,n,a,m);return [["总利息",money(r.interest)],["总计还款",money(r.total)],[m==="principal"?"首月应还":"每月应还",money(r.first)],...(m==="principal"?[["末月应还",money(r.last)]]:[]),["有效年化",pct(r.ear)]];}},
+ reverse:{title:"反推贷款利率",hint:"等额本息、固定月供、无额外费用；实际到账本金用于反推现金流利率。",fields:[number("实际到账本金","元"),number("贷款期限","月"),number("每月还款","元")],calc:([p,n,m])=>{if(!(p>0&&m>0&&Number.isInteger(n)&&n>0&&n<=1200))throw Error("请检查本金、月供和期限");if(m*n<p-1e-7)throw Error("总还款小于本金，无法反推非负利率");let lo=0,hi=1;const payment=r=>r===0?p/n:p*r/(-Math.expm1(-n*Math.log1p(r)));while(payment(hi)<m&&hi<1e6)hi*=2;if(payment(hi)<m)throw Error("利率超出计算范围");for(let i=0;i<100;i++){const mid=(lo+hi)/2;if(payment(mid)>m)hi=mid;else lo=mid;}const r=(lo+hi)/2;return [["月利率",pct(r*100)],["名义年利率",pct(r*1200)],["有效年化",pct(Math.expm1(12*Math.log1p(r))*100)],["总利息",money(m*n-p)],["总计还款",money(m*n)]];}},
+ discount:{title:"折扣计算器",hint:"输入原价与折扣百分比，例如 80% 即 8 折。",fields:[number("原价","元"),number("折扣","%","80")],calc:([p,d])=>{if(p<0||d<0||d>100)throw Error("原价不能为负，折扣应在 0–100%");return [["折后价",money(p*d/100)],["优惠金额",money(p*(1-d/100))],["折数",formatNumber(d/10)+" 折"]];}},
+ unit:{title:"单位换算",hint:"同一类别内实时换算；温度按标准公式。",fields:[choice("类别",[["length","长度"],["mass","重量"],["area","面积"],["temperature","温度"]]),number("数值"),choice("原单位",unitChoices("length"),"m"),choice("目标单位",unitChoices("length"),"km")],calc:([kind,v,a,b])=>{const list=units[kind],from=list.find(x=>x[0]===a),to=list.find(x=>x[0]===b);if(!from||!to)throw Error("请选择单位");let result;if(kind==="temperature"){const c=a==="c"?v:a==="f"?(v-32)*5/9:v-273.15;if(c< -273.15-1e-8)throw Error("温度低于绝对零度");result=b==="c"?c:b==="f"?c*9/5+32:c+273.15;}else result=v*from[2]/to[2];return [["换算结果",formatNumber(result)+" "+to[1]]];}},
+ custom:{title:"自定义公式",hint:"使用变量 A、B 和 + − × ÷ ^ ( )。例如 (B-A)/B*100；单位仅用于显示。",fields:[{label:"公式",type:"text",value:"(B-A)/B*100"},number("A"),number("B"),choice("结果单位",[["%","%"],["pp","pp"],["","无单位"],["元","元"]])],calc:([formula,a,b,u])=>{if(!/^[AB0-9.\s+\-−×÷*/^()]+$/i.test(formula)||formula.length>180)throw Error("公式仅支持 A、B、数字及基本运算");const exp=formula.toUpperCase().replace(/A/g,"("+a+")").replace(/B/g,"("+b+")");const result=evaluateExpression(exp);if(result===null||!Number.isFinite(result))throw Error("公式无效");return [["计算结果",formatNumber(result)+u]];}}
 };
-let activeExtra=null;
-function openExtra(key,values){activeExtra=key;const cfg=extraConfig[key];document.getElementById("extraTitle").textContent=cfg.title;document.getElementById("extraHint").textContent=cfg.hint;extraFields.replaceChildren();extraStatus.textContent="";cfg.fields.forEach(([name,type,initial],i)=>{const label=document.createElement("label"),inp=document.createElement("input");label.textContent=name;inp.type=type;inp.value=values?.[i]??(typeof initial==="function"?initial():initial);if(type==="number"){inp.step="any";inp.inputMode="decimal";}label.append(inp);extraFields.append(label);inp.addEventListener("input",calcExtra);});if(!extraDialog.open)extraDialog.showModal();calcExtra();}
-function calcExtra(){const cfg=extraConfig[activeExtra],inputs=[...extraFields.querySelectorAll("input")];extraResult.replaceChildren();try{if(inputs.some(x=>!x.value))throw Error("请输入完整数据");const values=inputs.map(x=>x.type==="number"?Number(x.value):x.value);if(values.some(x=>typeof x==="number"&&!Number.isFinite(x)))throw Error("数值无效");const rows=cfg.calc(values);rows.forEach(([k,v])=>{const row=document.createElement("div"),label=document.createElement("span"),val=document.createElement("strong");label.textContent=k;val.textContent=v;row.append(label,val);extraResult.append(row);});return {values,rows};}catch(e){extraResult.textContent=e.message;return null;}}
-document.querySelectorAll("[data-open-extra]").forEach(b=>b.addEventListener("click",()=>openExtra(b.dataset.openExtra)));
+let activeExtra=null,activeToolInput=null,replaceToolInput=false;
+function closeToolKeyboard(){toolKeyboard.hidden=true;activeToolInput=null;extraFields.querySelectorAll(".sheet-row.active").forEach(x=>x.classList.remove("active"));}
+function focusToolInput(inp){activeToolInput=inp;replaceToolInput=true;extraFields.querySelectorAll(".sheet-row.active").forEach(x=>x.classList.remove("active"));inp.closest(".sheet-row").classList.add("active");toolKeyboard.hidden=false;inp.scrollIntoView({block:"nearest",inline:"nearest"});}
+function setUnitOptions(kind,values){const inputs=extraFields.querySelectorAll("[data-field]");for(const [i,defaultIndex] of [[2,0],[3,1]]){const sel=inputs[i],opts=unitChoices(kind);sel.replaceChildren(...opts.map(([value,label])=>new Option(label,value)));sel.value=opts.some(x=>x[0]===values?.[i])?values[i]:opts[Math.min(defaultIndex,opts.length-1)][0];}}
+function updateMetricFields(){const inputs=extraFields.querySelectorAll("[data-field]"),mode=inputs[0].value,type=inputs[3].value;inputs[1].closest(".sheet-row").querySelector(".sheet-label").textContent=mode==="normal"?"当前值":"本期";inputs[2].closest(".sheet-row").querySelector(".sheet-label").textContent=mode==="normal"?"对比值":mode==="yoy"?"同期":"上期";for(const i of [1,2])inputs[i].closest(".sheet-row").querySelector(".sheet-unit").textContent=unitNames[type]||"";}
+function openExtra(key,values){
+    const cfg=extraConfig[key];if(!cfg)return;activeExtra=key;closeToolKeyboard();
+    document.getElementById("extraTitle").textContent=cfg.title;document.getElementById("extraHint").textContent=cfg.hint;extraFields.replaceChildren();extraStatus.textContent="";
+    cfg.fields.forEach((field,i)=>{
+        const row=document.createElement("label");row.className="sheet-row";const label=document.createElement("span");label.className="sheet-label";label.textContent=field.label;row.append(label);
+        const control=document.createElement("span");control.className="sheet-control";
+        const inp=document.createElement(field.type==="select"?"select":"input");inp.dataset.field=String(i);inp.setAttribute("aria-label",field.label);
+        if(field.type==="select"){for(const [value,name] of field.options)inp.add(new Option(name,value));}
+        else{inp.type=field.type==="date"?"date":"text";if(field.type==="number"){inp.readOnly=true;inp.inputMode="none";inp.placeholder="0";inp.className="sheet-number";inp.addEventListener("click",()=>focusToolInput(inp));}else{inp.addEventListener("focus",closeToolKeyboard);}}
+        inp.value=values?.[i]??(typeof field.value==="function"?field.value():field.value);
+        inp.addEventListener("input",()=>{if(key==="metric")updateMetricFields();if(key==="unit"&&i===0)setUnitOptions(inp.value);calcExtra();});
+        inp.addEventListener("change",()=>{if(key==="metric")updateMetricFields();calcExtra();});
+        if(field.type==="select")inp.addEventListener("focus",closeToolKeyboard);
+        control.append(inp);const unit=document.createElement("span");unit.className="sheet-unit";unit.textContent=field.unit||"";control.append(unit);row.append(control);extraFields.append(row);
+        if(field.type==="number")row.addEventListener("click",e=>{if(e.target!==inp)focusToolInput(inp);});
+    });
+    if(key==="unit")setUnitOptions(extraFields.querySelector("[data-field='0']").value,values);
+    if(key==="metric")updateMetricFields();
+    if(!extraDialog.open)extraDialog.showModal();
+    extraDialog.querySelector(".sheet-body").scrollTop=0;calcExtra();
+}
+function calcExtra(){
+    const cfg=extraConfig[activeExtra],inputs=[...extraFields.querySelectorAll("[data-field]")];extraResult.replaceChildren();extraStatus.textContent="";
+    try{
+        if(inputs.some((x,i)=>cfg.fields[i].type!=="select"&&!x.value.trim()))throw Error("输入数值后实时显示结果");
+        const values=inputs.map((x,i)=>cfg.fields[i].type==="number"?Number(x.value):x.value);
+        if(values.some(x=>typeof x==="number"&&!Number.isFinite(x)))throw Error("数值无效");
+        const rows=cfg.calc(values);rows.forEach(([k,v])=>{const row=document.createElement("div");row.className="sheet-row result-row";const label=document.createElement("span"),val=document.createElement("strong");label.textContent=k;val.textContent=v;row.append(label,val);extraResult.append(row);});return {values,rows};
+    }catch(e){const row=document.createElement("div");row.className="sheet-placeholder";row.textContent=e.message;extraResult.append(row);return null;}
+}
+function toolKey(k){
+    const inp=activeToolInput;if(!inp)return;if(k==="完成"){closeToolKeyboard();return;}
+    let v=inp.value;
+    if(k==="C"){v="";replaceToolInput=false;}
+    else if(k==="←"){v=v.slice(0,-1);replaceToolInput=false;}
+    else if(k==="+/-"){v=v.startsWith("-")?v.slice(1):"-"+v;replaceToolInput=false;}
+    else if(/^(?:\d|00|\.)$/.test(k)){if(replaceToolInput){v="";replaceToolInput=false;}if(k==="."&&v.includes("."))return;if(k==="."&&(v===""||v==="-"))v+="0";if(v==="0"&&k!==".")v="";if(v.length+k.length>20)return;v+=k;if(/^0\d/.test(v))v=String(Number(v));}
+    else return;
+    inp.value=v;calcExtra();
+}
+toolKeyboard.querySelectorAll("[data-tool-key]").forEach(b=>b.addEventListener("click",()=>toolKey(b.dataset.toolKey)));
+extraDialog.addEventListener("keydown",e=>{if(!activeToolInput||e.ctrlKey||e.metaKey||e.altKey)return;const key=e.key==="Backspace"?"←":e.key==="Enter"?"完成":e.key==="-"?"+/-":e.key==="Delete"?"C":e.key;if(/^[0-9.]$/.test(key)||["←","完成","+/-","C"].includes(key)){e.preventDefault();toolKey(key);}});
+extraDialog.addEventListener("close",closeToolKeyboard);
 document.getElementById("extraClose").onclick=()=>extraDialog.close();
-document.getElementById("extraSave").onclick=async()=>{const r=calcExtra();if(!r)return;try{await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows.at(-1)[1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch{extraStatus.textContent="历史保存失败";}};
+document.getElementById("extraSave").onclick=async()=>{const r=calcExtra();if(!r)return;try{await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch{extraStatus.textContent="历史保存失败";}};
 document.getElementById("extraCopy").onclick=async()=>{const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
-document.querySelectorAll(".tool-card:not(.available)").forEach(b=>{b.disabled=true;b.title="尚未实现";});
 
 /* Measure the real standalone layout viewport; safe-area padding is handled by CSS. */
 const appFrame=document.querySelector(".app-shell");
@@ -690,6 +709,4 @@ functionMenu.addEventListener("close",()=>functionTrigger.setAttribute("aria-exp
 functionMenu.addEventListener("click",e=>{if(e.target!==functionMenu)return;const r=functionMenu.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)functionMenu.close();});
 document.getElementById("quickClearHistory").addEventListener("click",()=>confirmDialog.showModal());
 document.querySelectorAll("[data-menu-extra]").forEach(b=>b.addEventListener("click",()=>{functionMenu.close();openExtra(b.dataset.menuExtra);}));
-document.querySelectorAll("[data-menu-page]").forEach(b=>b.addEventListener("click",()=>{functionMenu.close();showPage(b.dataset.menuPage);}));
-document.querySelectorAll("[data-menu-tool]").forEach(b=>b.addEventListener("click",()=>{const category=b.dataset.menuTool;functionMenu.close();showPage("tools");document.querySelector('[data-tool-category="'+category+'"]').click();if(category==="metric")document.getElementById("openMetricCompare").click();}));
 document.getElementById("checkUpdateBtn").addEventListener("click",async()=>{functionMenu.close();try{const r=await navigator.serviceWorker?.getRegistration();if(r)await r.update();}catch{}location.reload();});

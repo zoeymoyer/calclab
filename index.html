@@ -7,15 +7,15 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="CalcLab">
-    <title>CalcLab V0.8.0</title>
+    <title>CalcLab V0.9.0</title>
     
     
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" href="./icons/icon-192.png">
-    <link rel="stylesheet" href="./style.css?v=0.8.0">
+    <link rel="stylesheet" href="./style.css?v=0.9.0">
 </head>
 <body>
-    <div class="desktop-version">V0.8.0</div>
+    <div class="desktop-version">V0.9.0</div>
     <main class="app-shell">
         <section id="calculatorPage" class="calculator-page">
             <div class="mobile-calculator">
@@ -109,67 +109,54 @@
             </aside>
         </section>
 
-        <section id="toolsPage" class="secondary-page" hidden>
-            <div class="page-head">
-                <div><span class="eyebrow">工具</span><h1>计算工具</h1></div>
-                <button class="back-to-calc" type="button">返回计算器</button>
-            </div>
-            <div class="tool-tabs">
-                <button class="tool-tab active" data-tool-category="metric">指标</button>
-                <button class="tool-tab" data-tool-category="date">日期</button>
-                <button class="tool-tab" data-tool-category="finance">金融</button>
-                <button class="tool-tab" data-tool-category="convert">换算</button>
-            </div>
-
-            <div data-tool-panel="metric" class="tool-panel">
-                <div class="tool-grid">
-                    <button id="openMetricCompare" class="tool-card available"><b>同比 / 环比</b><span>绝对变化 · 相对变化 · % · pp</span></button>
-                    <button class="tool-card available" data-open-extra="gap"><b>完成率 / 缺口率</b><span>实际 vs 目标</span></button>
-                    <button class="tool-card available" data-open-extra="share"><b>占比 / 转化率</b><span>部分 ÷ 整体</span></button>
-                </div>
-                <section id="metricCompareCard" class="metric-card" hidden>
-                    <div class="metric-card-head"><div><span class="eyebrow">指标对比</span><h2 id="metricTitle">环比计算</h2></div><button id="closeMetricCompare" type="button">×</button></div>
-                    <div class="segmented"><button class="segment active" data-compare-mode="mom">环比</button><button class="segment" data-compare-mode="yoy">同比</button><button class="segment" data-compare-mode="normal">普通对比</button></div>
-                    <div class="metric-form-grid"><label><span id="currentLabel">本期</span><input id="metricCurrent" inputmode="decimal" value="52.3"></label><label><span id="previousLabel">上期</span><input id="metricPrevious" inputmode="decimal" value="55.9"></label></div>
-                    <label class="wide-field"><span>指标类型</span><select id="metricUnitType"><option value="percent">百分比 %</option><option value="number">普通数值</option><option value="currency">金额 ¥</option></select></label>
-                    <div class="metric-results"><div><span>绝对变化</span><strong id="metricAbs">-3.60pp</strong></div><div><span>相对变化</span><strong id="metricRel">-6.44%</strong></div><div class="summary-row"><span>描述</span><strong id="metricSummary">环比下降 3.60pp，相对下降 6.44%</strong></div></div>
-                    <div class="metric-actions"><button id="saveMetricHistory" class="primary-action">保存到历史</button><button id="copyMetricSummary" class="secondary-action">复制结果</button></div>
-                </section>
-            </div>
-
-            <div data-tool-panel="date" class="tool-panel" hidden><div class="tool-grid"><button class="tool-card available" data-open-extra="dateadd"><b>日期 ± N 天</b><span>某日加减天数</span></button><button class="tool-card available" data-open-extra="datediff"><b>日期间隔 / 距今</b><span>过去多少天 · 还有多少天</span></button><button class="tool-card available" data-open-extra="year"><b>年度进度</b><span>今年第几天 · 剩余天数</span></button><button class="tool-card"><b>年龄 / 生日</b><span>周岁 · 生肖 · 下次生日</span><em>规划中</em></button></div></div>
-            <div data-tool-panel="finance" class="tool-panel" hidden><div class="tool-grid"><button class="tool-card"><b>贷款计算</b><span>月供 · 总利息 · 总还款</span><em>下一步</em></button><button class="tool-card"><b>反推利率</b><span>本金 + 月供 + 期限</span><em>规划中</em></button><button class="tool-card"><b>实际年化</b><span>EAR · IRR · 真实成本</span><em>规划中</em></button></div></div>
-            <div data-tool-panel="convert" class="tool-panel" hidden><div class="tool-grid"><button class="tool-card"><b>单位换算</b><span>长度 · 面积 · 重量 · 温度</span><em>规划中</em></button><button class="tool-card"><b>汇率换算</b><span>多币种 · 汇率缓存</span><em>规划中</em></button><button class="tool-card"><b>折扣计算</b><span>折后价 · 反推折扣</span><em>规划中</em></button><button class="tool-card"><b>人民币大写</b><span>数字 → 中文金额</span><em>规划中</em></button></div></div>
-        </section>
-
-        <section id="customPage" class="secondary-page" hidden>
-            <div class="page-head"><div><span class="eyebrow">自定义</span><h1>我的公式</h1></div><button class="back-to-calc" type="button">返回计算器</button></div>
-            <div class="tool-grid"><button class="tool-card available" data-open-extra="gap"><b>缺口率</b><span>(目标 − 实际) / 目标</span></button><button class="tool-card available" data-open-extra="share"><b>转化 QC</b><span>Q_CR / C_CR</span></button><button class="tool-card"><b>＋ 新建公式</b><span>变量 · 单位 · 多输出</span><em>规划中</em></button></div>
-        </section>
     </main>
 
     <dialog id="functionMenu" class="function-menu" aria-label="计算功能">
   <div class="function-menu-top">
     <button type="button" data-action="science" aria-pressed="false" class="menu-shortcut"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="currentColor" stroke="none"><circle cx="5" cy="5" r="2.4"/><circle cx="12" cy="5" r="2.4"/><circle cx="19" cy="5" r="2.4"/><circle cx="5" cy="12" r="2.4"/><circle cx="12" cy="12" r="2.4"/><circle cx="19" cy="12" r="2.4"/><circle cx="5" cy="19" r="2.4"/><circle cx="12" cy="19" r="2.4"/><circle cx="19" cy="19" r="2.4"/></g></svg><span id="scienceMenuLabel">科学计算器</span></button>
-    <button type="button" data-menu-page="custom" class="menu-shortcut"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5zM8 12h8m-4-4v8"/></svg><span>自定义公式</span></button>
+    <button type="button" data-menu-extra="custom" class="menu-shortcut"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5zM8 12h8m-4-4v8"/></svg><span>自定义公式</span></button>
   </div>
   <div class="menu-list">
     <div class="menu-section-label">指标计算</div>
-    <button type="button" data-menu-tool="metric"><span>％</span>同比 / 环比</button>
+    <button type="button" data-menu-extra="metric"><span>％</span>同比 / 环比</button>
     <button type="button" data-menu-extra="gap"><span>◎</span>完成率 / 缺口率</button>
-    <button type="button" data-menu-extra="share"><span>÷</span>占比 / 转化率</button>
+    <button type="button" data-menu-extra="share"><span>÷</span>占比 / 转化率 / QC</button>
     <div class="menu-section-label">日期计算</div>
     <button type="button" data-menu-extra="dateadd"><span>±</span>日期加减</button>
     <button type="button" data-menu-extra="datediff"><span>↔</span>日期间隔 / 距今</button>
     <button type="button" data-menu-extra="year"><span>◷</span>年度进度</button>
-    <button type="button" data-menu-tool="date"><span>⌗</span>更多日期工具</button>
-    <div class="menu-section-label">更多功能</div>
-    <button type="button" data-menu-tool="finance"><span>¥</span>贷款与利率</button>
-    <button type="button" data-menu-tool="convert"><span>⇄</span>单位 / 汇率 / 折扣 / 大写</button>
-    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.8.0</small></button>
+    <button type="button" data-menu-extra="age"><span>◉</span>年龄 / 生日</button>
+    <div class="menu-section-label">金融计算</div>
+    <button type="button" data-menu-extra="loan"><span>¥</span>贷款计算器</button>
+    <button type="button" data-menu-extra="reverse"><span>％</span>反推贷款利率</button>
+    <button type="button" data-menu-extra="discount"><span>◇</span>折扣计算器</button>
+    <div class="menu-section-label">换算</div>
+    <button type="button" data-menu-extra="unit"><span>⇄</span>单位换算</button>
+    <button type="button" disabled><span>⇄</span>汇率换算 <small>待开发</small></button>
+    <button type="button" disabled><span>¥</span>人民币大写 <small>待开发</small></button>
+    <div class="menu-section-label">设置</div>
+    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.9.0</small></button>
   </div>
 </dialog>
-    <dialog id="extraDialog" class="history-dialog"><div class="dialog-card"><div class="dialog-head"><div><h2 id="extraTitle"></h2><p id="extraHint"></p></div><button id="extraClose" type="button" aria-label="关闭">×</button></div><div id="extraFields"></div><div id="extraResult" class="metric-results" aria-live="polite"></div><div class="metric-actions"><button id="extraSave" class="primary-action">保存到历史</button><button id="extraCopy" class="secondary-action">复制结果</button></div><p id="extraStatus" role="status"></p></div></dialog>
+    <dialog id="extraDialog" class="tool-sheet" aria-labelledby="extraTitle">
+  <div class="sheet-frame">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-head"><h2 id="extraTitle"></h2><button id="extraClose" class="sheet-close" type="button" aria-label="关闭工具">×</button></header>
+    <div class="sheet-body">
+      <div id="extraFields" class="sheet-group"></div>
+      <p id="extraHint" class="sheet-hint"></p>
+      <div class="sheet-section-title">结果</div>
+      <div id="extraResult" class="sheet-group sheet-results" aria-live="polite"></div>
+      <div class="sheet-actions"><button id="extraSave" type="button">保存记录</button><button id="extraCopy" type="button">复制结果</button></div>
+      <p id="extraStatus" role="status"></p>
+    </div>
+    <div id="toolKeyboard" class="tool-keyboard" hidden aria-label="数字键盘">
+      <div class="tool-keyboard-grid">
+        <button type="button" data-tool-key="7">7</button><button type="button" data-tool-key="8">8</button><button type="button" data-tool-key="9">9</button><button type="button" data-tool-key="←">←</button><button type="button" data-tool-key="4">4</button><button type="button" data-tool-key="5">5</button><button type="button" data-tool-key="6">6</button><button type="button" data-tool-key="+/-">+/-</button><button type="button" data-tool-key="1">1</button><button type="button" data-tool-key="2">2</button><button type="button" data-tool-key="3">3</button><button type="button" data-tool-key="00">00</button><button type="button" data-tool-key="完成" class="keyboard-done">完成</button><button type="button" data-tool-key="0">0</button><button type="button" data-tool-key=".">.</button><button type="button" data-tool-key="C">C</button>
+      </div>
+    </div>
+  </div>
+</dialog>
     <dialog id="historyDialog" class="history-dialog">
         <div class="dialog-card">
             <div class="dialog-head"><div><h2>计算历史</h2><p id="storageInfo">本地保存 · 自动保留最近 1000 条</p></div><button id="closeHistoryBtn" type="button" aria-label="关闭">×</button></div>
@@ -182,6 +169,6 @@
         <div class="confirm-card"><h2>清空全部历史？</h2><p>只删除本设备中的 CalcLab 历史记录，此操作不可撤销。</p><div><button id="cancelClearBtn" type="button">取消</button><button id="confirmClearBtn" class="danger" type="button">确认清空</button></div></div>
     </dialog>
 
-    <script src="./app.js?v=0.8.0"></script>
+    <script src="./app.js?v=0.9.0"></script>
 </body>
 </html>
