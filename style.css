@@ -379,3 +379,21 @@ button{touch-action:manipulation;} .key,.science-grid button{user-select:none;-w
   .standalone-app #overlayShade{bottom:auto;height:var(--measured-app-height,100dvh);}
   .standalone-app .tool-sheet{bottom:auto;top:calc(var(--test-safe-top,max(12px,env(safe-area-inset-top,0px))) + 5px);height:calc(var(--measured-app-height,100dvh) - var(--test-safe-top,max(12px,env(safe-area-inset-top,0px))) - 5px);}
 }
+
+/* V0.9.4: visible viewport is the hard boundary. No physical screen compensation. */
+@media(max-width:767px){
+  .app-shell{height:var(--measured-app-height,100dvh);max-height:none;}
+  .mobile-calculator,.standalone-app .mobile-calculator{
+    --safe-bottom:var(--test-bottom-gap,8px);
+    --frame-h:var(--measured-app-height,100dvh);
+    --display:116px;
+    --science-min:144px;
+    --key-size:clamp(24px,min(calc((100vw - 2 * var(--pad) - 4 * var(--gap))/5),calc((var(--frame-h) - var(--safe-top) - var(--safe-bottom) - var(--display) - var(--science-min) - 4 * var(--gap))/5)),98px);
+  }
+  .keypad{flex-shrink:0;}
+  .standalone-app #overlayShade{height:var(--measured-app-height,100dvh);}
+  .standalone-app .tool-sheet{height:calc(var(--measured-app-height,100dvh) - var(--test-safe-top,max(12px,env(safe-area-inset-top,0px))) - 5px);}
+}
+@media(max-width:767px) and (max-height:740px){
+  .mobile-calculator,.standalone-app .mobile-calculator{--display:100px;--science-min:136px;}
+}

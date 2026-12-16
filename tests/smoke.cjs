@@ -31,10 +31,31 @@ async function test(engine, name) {
         assert.ok(Math.abs(g.frameBottom-g.keyBottom-8)<=2,"keypad not anchored to bottom safe area");
         assert.ok(Math.abs(g.viewport-g.keyBottom-8)<=2,"keypad not anchored to viewport");
         assert.ok(await page.evaluate(()=>document.documentElement.classList.contains("standalone-app")));
-        const recovered=await page.evaluate(()=>resolveAppHeight({inner:780,client:780,visual:780,large:780,screenHeight:844,screenWidth:390,width:390,standalone:true,portrait:true}));
-        assert.equal(recovered,844,"short standalone viewport not recovered");
-        const safari=await page.evaluate(()=>resolveAppHeight({inner:780,client:780,visual:780,large:844,screenHeight:844,screenWidth:390,width:390,standalone:false,portrait:true}));
-        assert.equal(safari,780,"browser tab should not extend behind browser controls");
+        // A physical screen may be taller than the actual usable PWA viewport.
+        const recovered=await page.evaluate(()=>resolveAppHeight({inner:780,client:780,visual:780,large:844,screenHeight:844,screenWidth:390,width:390,standalone:true,portrait:true}));
+        assert.equal(recovered,780,"physical screen must never extend the usable viewport");
+        assert.equal(await page.evaluate(()=>resolveAppHeight({inner:844,client:844,visual:780,scale:1})),780,"visible viewport must win");
+        const checkVisible=async()=>{
+          const v=await page.evaluate(()=>{
+            const visible=resolveAppHeight(viewportMeasurements()),keypad=document.querySelector(".keypad"),r=keypad.getBoundingClientRect();
+            const keys=[...keypad.querySelectorAll("button")].map(k=>{const b=k.getBoundingClientRect(),hit=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);return {bottom:b.bottom,top:b.top,hit:!!hit&&(hit===k||k.contains(hit))};});
+            return {visible,bottom:r.bottom,keys};
+          });
+          assert.ok(v.visible-v.bottom>=6&&v.visible-v.bottom<=10,"bottom gap relative to actual viewport");
+          for(const k of v.keys)assert.ok(k.bottom<=v.visible-5&&k.top>=0&&k.hit,"clipped or non-interactive keypad button");
+        };
+        await checkVisible();
+        if(width===390){
+          // Actual browser viewport 64px shorter than the physical screen.
+          await page.setViewportSize({width,height:height-64});
+          await page.evaluate(()=>{syncAppHeight();});
+          await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+          await checkVisible();
+          await page.setViewportSize({width,height});
+          await page.evaluate(()=>{syncAppHeight();});
+          await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+          await checkVisible();
+        }
         assert.ok(Math.abs(g.keyW-g.keyH)<=2,"numeric key not round");
         assert.ok(Math.abs(g.keyTop-g.displayBottom)<=2,"gap above keypad");
       }
@@ -151,7 +172,8 @@ async function test(engine, name) {
         if(name==="chromium"){
           await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:15000});
           await context.setOffline(true);
-          await page.reload();
+          const cachedResponse=await page.reload();
+          assert.ok(cachedResponse.fromServiceWorker(),"offline launch must come from service worker");
           assert.equal(await page.evaluate(()=>evaluateExpression("8*7")),56);
           await context.setOffline(false);
         }
