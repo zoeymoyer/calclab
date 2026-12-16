@@ -60,8 +60,12 @@ async function test(engine, name) {
         assert.ok(Math.abs(g.keyTop-g.displayBottom)<=2,"gap above keypad");
       }
       assert.equal(await menu.locator("#checkUpdateBtn,#layoutInfoBtn").count(),0,"settings leaked into tools");
+      assert.equal(await page.locator(".app-shell #openSettingsBtn").count(),0,"settings still on home screen");
+      await functionButton.click();
+      assert.equal(await menu.locator(".function-menu-top > button").count(),2);
+      assert.ok(await menu.locator('[data-menu-extra="custom"]').isVisible());
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
-      assert.match(await page.locator(".settings-version").innerText(),/V0.9.6/);
+      assert.match(await page.locator(".settings-version").innerText(),/V0.9.7/);
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.locator("#overlayShade").isVisible()));
       const order=await page.locator(".keypad button").evaluateAll(bs=>[bs[4].id,bs[9].id,bs[14].id,bs[19].dataset.action]);
       assert.deepEqual(order,["openHistoryBtn","scienceToggle","openFunctionMenu","equals"]);
@@ -81,6 +85,8 @@ async function test(engine, name) {
       await functionButton.click();
       assert.ok(await menu.isVisible());
       const menuBox=await menu.boundingBox();
+      const triggerBox=await functionButton.boundingBox();
+      if(mobile){assert.ok(Math.abs(menuBox.y+menuBox.height-(triggerBox.y+triggerBox.height-2))<=3,"menu does not align to function key bottom");assert.ok(menuBox.width<=width*.70,"menu too wide");}
       assert.ok(menuBox.x>=0&&menuBox.y>=0&&menuBox.x+menuBox.width<=width+1&&menuBox.y+menuBox.height<=height+1,"menu clipped");
       await page.locator('[data-menu-extra="gap"]').click();
       assert.ok(await page.locator("#extraDialog").isVisible());
@@ -209,10 +215,17 @@ async function test(engine, name) {
       if(width===390){
         // Motion-enabled regression: close/reopen quickly and ensure no ghost overlay or input lock.
         await page.emulateMedia({reducedMotion:"no-preference"});
+        await page.locator("#openFunctionMenu").click();
         await page.locator("#openSettingsBtn").click();
         await page.locator("#closeSettingsBtn").click();
         await page.locator("#settingsMenu").waitFor({state:"hidden"});
         await page.locator("#openFunctionMenu").click();
+        await page.waitForFunction(()=>!overlayMotion.has(functionMenu));
+        const rubber=await page.evaluate(()=>{
+          const sc=functionScroll,ev=(type,y)=>{const e=new Event(type,{bubbles:true,cancelable:true});Object.defineProperty(e,"touches",{value:type==="touchend"?[]:[{clientX:20,clientY:y}]});sc.dispatchEvent(e);};
+          sc.scrollTop=0;ev("touchstart",100);ev("touchmove",185);const offset=rubberOffset;ev("touchend",185);return {offset,reset:rubberOffset};
+        });
+        assert.ok(rubber.offset>10&&rubber.reset===0,"menu edge rubber-band missing");
         await page.locator('[data-menu-extra="loan"]').click();
         await page.locator('#extraFields [data-field="0"]').click();
         await page.locator('[data-tool-key="7"]').click();

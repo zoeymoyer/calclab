@@ -22,15 +22,15 @@ function overlaySync(){
             panel.toggleAttribute("open",true);panel.setAttribute("aria-hidden","false");
             if(wasHidden&&motionAllowed()&&panel.animate){
                 const isMenu=panel.classList.contains("function-menu"),isSheet=panel.classList.contains("tool-sheet");
-                const frames=isMenu?[{opacity:0,scale:".78 .78"},{opacity:1,scale:"1.025 1.025",offset:.76},{opacity:1,scale:"1 1"}]:isSheet?[{opacity:.5,translate:"0 42px"},{opacity:1,translate:"0 -3px",offset:.8},{opacity:1,translate:"0 0"}]:[{opacity:0},{opacity:1}];
-                const anim=panel.animate(frames,{duration:isMenu?250:280,easing:"cubic-bezier(.2,.75,.25,1)"});
+                const frames=isMenu?[{opacity:0,transform:"translate(0, 12px) scale(.88)"},{opacity:1,transform:"translate(0, -1px) scale(1.015)",offset:.72},{opacity:1,transform:"translate(0, 0) scale(1)"}]:isSheet?[{opacity:.5,translate:"0 42px"},{opacity:1,translate:"0 -3px",offset:.8},{opacity:1,translate:"0 0"}]:[{opacity:0},{opacity:1}];
+                const anim=panel.animate(frames,{duration:isMenu?300:280,easing:"cubic-bezier(.18,.82,.25,1)"});
                 overlayMotion.set(panel,anim);anim.onfinish=()=>{if(overlayMotion.get(panel)===anim)overlayMotion.delete(panel);};
             }
         }else{
             panel.inert=true;panel.toggleAttribute("open",false);panel.setAttribute("aria-hidden","true");
             if(!top&&!panel.hidden&&motionAllowed()&&panel.animate&&!panel.classList.contains("leaving")){
                 stopOverlayMotion(panel);panel.classList.add("leaving");
-                const frames=panel.classList.contains("function-menu")?[{opacity:1,scale:"1 1"},{opacity:0,scale:".9 .9"}]:panel.classList.contains("tool-sheet")?[{opacity:1,translate:"0 0"},{opacity:0,translate:"0 65px"}]:[{opacity:1},{opacity:0}];
+                const frames=panel.classList.contains("function-menu")?[{opacity:1,transform:"translate(0, 0) scale(1)"},{opacity:0,transform:"translate(0, 8px) scale(.93)"}]:panel.classList.contains("tool-sheet")?[{opacity:1,translate:"0 0"},{opacity:0,translate:"0 65px"}]:[{opacity:1},{opacity:0}];
                 const anim=panel.animate(frames,{duration:150,easing:"cubic-bezier(.4,0,1,1)"});
                 overlayMotion.set(panel,anim);anim.onfinish=()=>{if(overlayMotion.get(panel)!==anim)return;overlayMotion.delete(panel);panel.hidden=true;panel.classList.remove("leaving");};
             }else{stopOverlayMotion(panel);panel.hidden=true;}
@@ -925,11 +925,15 @@ function showFunctionMenu(){
     const r=functionTrigger.getBoundingClientRect();
     const w=window.innerWidth,h=appFrame.getBoundingClientRect().bottom;
     const safeTop=parseFloat(getComputedStyle(document.querySelector(".mobile-calculator")).paddingTop)||0;
-    const bottom=Math.max(8,window.innerHeight-r.top+6);
-    const available=Math.max(145,r.top-safeTop-12);
+    const edge=Math.min(h-8,r.bottom-2);
+    const bottom=Math.max(8,window.innerHeight-edge);
+    const available=Math.max(145,edge-safeTop-10);
+    const targetHeight=Math.min(560,Math.round(h*.62),available);
+    const scroll=functionMenu.querySelector(".function-scroll");
+    resetMenuRubber();scroll.scrollTop=0;
     functionMenu.style.setProperty("--menu-right",Math.max(8,w-r.right)+"px");
     functionMenu.style.setProperty("--menu-bottom",bottom+"px");
-    functionMenu.style.setProperty("--menu-height",Math.min(540,available)+"px");
+    functionMenu.style.setProperty("--menu-height",targetHeight+"px");
     functionMenu.showModal();
     functionTrigger.setAttribute("aria-expanded","true");
 }
@@ -961,7 +965,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.9.6 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.9.7 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -969,10 +973,41 @@ document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
 const settingsMenu=document.getElementById("settingsMenu"),settingsTrigger=document.getElementById("openSettingsBtn");
 settingsTrigger.addEventListener("click",()=>{
     if(settingsMenu.open){settingsMenu.close();return;}
-    const r=settingsTrigger.getBoundingClientRect();
-    settingsMenu.style.setProperty("--settings-top",r.bottom+7+"px");
+    const r=functionMenu.getBoundingClientRect();
+    settingsMenu.style.setProperty("--settings-top",Math.max(12,r.top)+"px");
     settingsMenu.style.setProperty("--menu-right",Math.max(8,innerWidth-r.right)+"px");
-    settingsMenu.showModal();settingsTrigger.setAttribute("aria-expanded","true");
+    functionMenu.close();settingsMenu.showModal();settingsTrigger.setAttribute("aria-expanded","true");
 });
 settingsMenu.addEventListener("close",()=>settingsTrigger.setAttribute("aria-expanded","false"));
 document.getElementById("closeSettingsBtn").addEventListener("click",()=>settingsMenu.close());
+
+/* Keep the glass shell stationary; let only its content rubber-band at scroll limits. */
+const functionScroll=functionMenu.querySelector(".function-scroll"),functionContent=functionMenu.querySelector(".function-menu-content");
+let rubberStart=null,rubberOffset=0,rubberMotion=null;
+function resetMenuRubber(animate=false){
+    rubberStart=null;
+    if(rubberMotion){rubberMotion.cancel();rubberMotion=null;}
+    const from=rubberOffset;rubberOffset=0;functionContent.style.transform="";
+    if(animate&&from&&motionAllowed()&&functionContent.animate){
+        rubberMotion=functionContent.animate([{transform:"translateY("+from+"px)"},{transform:"translateY("+(-from*.07)+"px)",offset:.72},{transform:"translateY(0px)"}],{duration:290,easing:"cubic-bezier(.2,.75,.3,1)"});
+        rubberMotion.onfinish=()=>{rubberMotion=null;};
+    }
+}
+functionScroll.addEventListener("touchstart",e=>{
+    resetMenuRubber();if(e.touches.length!==1)return;
+    rubberStart={y:e.touches[0].clientY,x:e.touches[0].clientX,top:functionScroll.scrollTop<=1,bottom:functionScroll.scrollTop+functionScroll.clientHeight>=functionScroll.scrollHeight-1,active:false};
+},{passive:true});
+functionScroll.addEventListener("touchmove",e=>{
+    if(!rubberStart||e.touches.length!==1||!motionAllowed())return;
+    const dy=e.touches[0].clientY-rubberStart.y,dx=e.touches[0].clientX-rubberStart.x;
+    if(!rubberStart.active&&(Math.abs(dy)<8||Math.abs(dy)<Math.abs(dx)))return;
+    const outward=(rubberStart.top&&dy>0)||(rubberStart.bottom&&dy<0);
+    if(!outward&&!rubberStart.active)return;
+    if(!e.cancelable)return;
+    e.preventDefault();rubberStart.active=true;
+    rubberOffset=outward?Math.sign(dy)*Math.min(84,Math.abs(dy)*.48/(1+Math.abs(dy)/280)):0;
+    functionContent.style.transform="translateY("+rubberOffset+"px)";
+},{passive:false});
+functionScroll.addEventListener("touchend",()=>resetMenuRubber(true),{passive:true});
+functionScroll.addEventListener("touchcancel",()=>resetMenuRubber(true),{passive:true});
+functionMenu.addEventListener("close",()=>resetMenuRubber());
