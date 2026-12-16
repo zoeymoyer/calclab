@@ -7,18 +7,19 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="CalcLab">
-    <title>CalcLab V0.9.4</title>
+    <title>CalcLab V0.9.5</title>
     
     
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" href="./icons/icon-192.png">
-    <link rel="stylesheet" href="./style.css?v=0.9.4">
+    <link rel="stylesheet" href="./style.css?v=0.9.5">
 </head>
 <body>
-    <div class="desktop-version">V0.9.4</div>
+    <div class="desktop-version">V0.9.5</div>
     <main class="app-shell">
         <section id="calculatorPage" class="calculator-page">
             <div class="mobile-calculator">
+                <div class="app-settings-bar"><button id="openSettingsBtn" type="button" aria-label="设置" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.7h4l.6 2.6 2 .9 2.3-1.1 2.8 2.8-1.1 2.3.9 2 2.6.6v4l-2.6.6-.9 2-2.3-1.1-2.8 2.8-2.3-1.1-2 .9-.6 2.6h-4l-.6-2.6-2-.9-2.3 1.1-2.8-2.8 1.1-2.3-.9-2L.8 16.8v-4l2.6-.6.9-2-1.1-2.3L6 5.1l2.3 1.1 2-.9z" transform="translate(1.5 -1.5) scale(.88)"/><circle cx="12" cy="12" r="3.4"/></svg></button></div>
                 <section id="topZone" class="top-zone">
                     <div id="recentView" class="recent-view">
                         <div id="recentHistory" class="recent-list"></div>
@@ -134,11 +135,18 @@
     <button type="button" data-menu-extra="unit"><span>⇄</span>单位换算</button>
     <button type="button" disabled><span>⇄</span>汇率换算 <small>待开发</small></button>
     <button type="button" disabled><span>¥</span>人民币大写 <small>待开发</small></button>
-    <div class="menu-section-label">设置</div>
-    <button type="button" id="layoutInfoBtn"><span>⌗</span>布局信息 <small id="layoutInfoText"></small></button>
-    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.9.4</small></button>
+
   </div>
 </div>
+    <div id="settingsMenu" class="function-menu settings-menu" aria-label="设置" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
+      <div class="settings-heading"><strong>设置</strong><button id="closeSettingsBtn" type="button" aria-label="关闭设置">×</button></div>
+      <div class="menu-list">
+        <div class="settings-version">当前版本 <strong>V0.9.5</strong></div>
+    <button type="button" id="layoutInfoBtn"><span>⌗</span>布局信息 <small id="layoutInfoText"></small></button>
+    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.9.5</small></button>
+        <div class="settings-note">计算历史保存在本机。检查更新不会清除历史。</div>
+      </div>
+    </div>
     <div id="extraDialog" class="tool-sheet" aria-labelledby="extraTitle" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
   <div class="sheet-frame">
     <button type="button" class="sheet-handle" aria-label="收起工具"></button>
@@ -170,6 +178,6 @@
         <div class="confirm-card"><h2>清空全部历史？</h2><p>只删除本设备中的 CalcLab 历史记录，此操作不可撤销。</p><div><button id="cancelClearBtn" type="button">取消</button><button id="confirmClearBtn" class="danger" type="button">确认清空</button></div></div>
     </div>
 
-    <script src="./app.js?v=0.9.4"></script>
+    <script src="./app.js?v=0.9.5"></script>
 </body>
 </html>

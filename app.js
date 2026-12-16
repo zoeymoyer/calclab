@@ -4,16 +4,37 @@ const overlayStack=[];
 const overlayShade=document.getElementById("overlayShade");
 const overlayPanels=[...document.querySelectorAll("[data-overlay]")];
 let previousMainFocus=null;
+const overlayMotion=new Map();
+const motionAllowed=()=>!matchMedia("(prefers-reduced-motion: reduce)").matches;
+function stopOverlayMotion(panel){
+    const anim=overlayMotion.get(panel);if(anim){overlayMotion.delete(panel);anim.cancel();}
+    panel.classList.remove("leaving");
+}
 function overlaySync(){
     const top=overlayStack.at(-1);
     overlayShade.hidden=!top;
+    overlayShade.classList.toggle("glass-mode",!!top?.classList.contains("function-menu"));
     document.querySelector(".app-shell").inert=!!top;
     for(const panel of overlayPanels){
-        const active=panel===top;
-        panel.hidden=!active;
-        panel.inert=!active;
-        panel.toggleAttribute("open",active);
-        panel.setAttribute("aria-hidden",String(!active));
+        if(panel===top){
+            const wasHidden=panel.hidden||panel.classList.contains("leaving");
+            stopOverlayMotion(panel);panel.hidden=false;panel.inert=false;
+            panel.toggleAttribute("open",true);panel.setAttribute("aria-hidden","false");
+            if(wasHidden&&motionAllowed()&&panel.animate){
+                const isMenu=panel.classList.contains("function-menu"),isSheet=panel.classList.contains("tool-sheet");
+                const frames=isMenu?[{opacity:0,scale:".78 .78"},{opacity:1,scale:"1.025 1.025",offset:.76},{opacity:1,scale:"1 1"}]:isSheet?[{opacity:.5,translate:"0 42px"},{opacity:1,translate:"0 -3px",offset:.8},{opacity:1,translate:"0 0"}]:[{opacity:0},{opacity:1}];
+                const anim=panel.animate(frames,{duration:isMenu?250:280,easing:"cubic-bezier(.2,.75,.25,1)"});
+                overlayMotion.set(panel,anim);anim.onfinish=()=>{if(overlayMotion.get(panel)===anim)overlayMotion.delete(panel);};
+            }
+        }else{
+            panel.inert=true;panel.toggleAttribute("open",false);panel.setAttribute("aria-hidden","true");
+            if(!top&&!panel.hidden&&motionAllowed()&&panel.animate&&!panel.classList.contains("leaving")){
+                stopOverlayMotion(panel);panel.classList.add("leaving");
+                const frames=panel.classList.contains("function-menu")?[{opacity:1,scale:"1 1"},{opacity:0,scale:".9 .9"}]:panel.classList.contains("tool-sheet")?[{opacity:1,translate:"0 0"},{opacity:0,translate:"0 65px"}]:[{opacity:1},{opacity:0}];
+                const anim=panel.animate(frames,{duration:150,easing:"cubic-bezier(.4,0,1,1)"});
+                overlayMotion.set(panel,anim);anim.onfinish=()=>{if(overlayMotion.get(panel)!==anim)return;overlayMotion.delete(panel);panel.hidden=true;panel.classList.remove("leaving");};
+            }else{stopOverlayMotion(panel);panel.hidden=true;}
+        }
     }
 }
 for(const panel of overlayPanels){
@@ -22,13 +43,11 @@ for(const panel of overlayPanels){
         if(overlayStack.at(-1)===panel)return;
         if(!overlayStack.length)previousMainFocus=document.activeElement;
         if(overlayStack.includes(panel))overlayStack.splice(overlayStack.indexOf(panel),1);
-        overlayStack.push(panel);overlaySync();
-        panel.focus({preventScroll:true});
+        overlayStack.push(panel);overlaySync();panel.focus({preventScroll:true});
     };
     panel.close=()=>{
         const i=overlayStack.indexOf(panel);if(i<0)return;
-        overlayStack.splice(i,1);overlaySync();
-        panel.dispatchEvent(new Event("close"));
+        overlayStack.splice(i,1);overlaySync();panel.dispatchEvent(new Event("close"));
         const top=overlayStack.at(-1);
         if(top)top.focus({preventScroll:true});
         else if(previousMainFocus?.isConnected){previousMainFocus.focus({preventScroll:true});previousMainFocus=null;}
@@ -694,8 +713,14 @@ const extraConfig={
  custom:{title:"自定义公式",hint:"使用变量 A、B 和 + − × ÷ ^ ( )。例如 (B-A)/B*100；单位仅用于显示。",fields:[{label:"公式",type:"text",value:"(B-A)/B*100"},number("A"),number("B"),choice("结果单位",[["%","%"],["pp","pp"],["","无单位"],["元","元"]])],calc:([formula,a,b,u])=>{if(!/^[AB0-9.\s+\-−×÷*/^()]+$/i.test(formula)||formula.length>180)throw Error("公式仅支持 A、B、数字及基本运算");const exp=formula.toUpperCase().replace(/A/g,"("+a+")").replace(/B/g,"("+b+")");const result=evaluateExpression(exp);if(result===null||!Number.isFinite(result))throw Error("公式无效");return [["计算结果",formatNumber(result)+u]];}}
 };
 let activeExtra=null,activeToolInput=null,replaceToolInput=false;
+let keyboardMotion=null;
 function closeToolKeyboard(){
-    toolKeyboard.hidden=true;activeToolInput=null;replaceToolInput=false;
+    if(keyboardMotion){keyboardMotion.cancel();keyboardMotion=null;}
+    if(!toolKeyboard.hidden&&extraDialog.open&&motionAllowed()&&toolKeyboard.animate){
+        const a=toolKeyboard.animate([{opacity:1,height:toolKeyboard.offsetHeight+"px"},{opacity:0,height:"0px",paddingTop:"0px"}],{duration:150,easing:"ease-in"});
+        keyboardMotion=a;toolKeyboard.inert=true;a.onfinish=()=>{if(keyboardMotion===a){keyboardMotion=null;toolKeyboard.hidden=true;toolKeyboard.inert=false;}};
+    }else{toolKeyboard.hidden=true;toolKeyboard.inert=false;}
+    activeToolInput=null;replaceToolInput=false;
     extraFields.querySelectorAll(".sheet-row.active").forEach(x=>x.classList.remove("active"));
     if(extraDialog.open&&document.activeElement?.closest("#toolKeyboard"))extraDialog.focus({preventScroll:true});
 }
@@ -703,7 +728,11 @@ function focusToolInput(inp){
     if(!extraDialog.open||!inp.isConnected)return;
     if(activeToolInput!==inp){activeToolInput=inp;replaceToolInput=true;}
     extraFields.querySelectorAll(".sheet-row.active").forEach(x=>x.classList.remove("active"));
-    const row=inp.closest(".sheet-row");row.classList.add("active");toolKeyboard.hidden=false;
+    const row=inp.closest(".sheet-row");row.classList.add("active");
+    const wasHidden=toolKeyboard.hidden||toolKeyboard.inert;
+    if(keyboardMotion){keyboardMotion.cancel();keyboardMotion=null;}
+    toolKeyboard.hidden=false;toolKeyboard.inert=false;
+    if(wasHidden&&motionAllowed()&&toolKeyboard.animate)toolKeyboard.animate([{opacity:0,translate:"0 22px"},{opacity:1,translate:"0 -2px",offset:.8},{opacity:1,translate:"0 0"}],{duration:220,easing:"cubic-bezier(.2,.8,.25,1)"});
     requestAnimationFrame(()=>{if(activeToolInput!==inp)return;const body=extraDialog.querySelector(".sheet-body"),r=row.getBoundingClientRect(),b=body.getBoundingClientRect();if(r.bottom>b.bottom)body.scrollTop+=r.bottom-b.bottom+8;else if(r.top<b.top)body.scrollTop-=b.top-r.top+8;});
 }
 function setUnitOptions(kind,values){const inputs=extraFields.querySelectorAll("[data-field]");for(const [i,defaultIndex] of [[2,0],[3,1]]){const sel=inputs[i],opts=unitChoices(kind);sel.replaceChildren(...opts.map(([value,label])=>new Option(label,value)));sel.value=opts.some(x=>x[0]===values?.[i])?values[i]:opts[Math.min(defaultIndex,opts.length-1)][0];}}
@@ -753,7 +782,19 @@ function toolKey(k){
 toolKeyboard.querySelectorAll("[data-tool-key]").forEach(b=>b.addEventListener("click",()=>toolKey(b.dataset.toolKey)));
 extraDialog.addEventListener("keydown",e=>{if(!activeToolInput||e.ctrlKey||e.metaKey||e.altKey)return;const key=e.key==="Backspace"?"←":e.key==="Enter"?"完成":e.key==="-"?"+/-":e.key==="Delete"?"C":e.key;if(/^[0-9.]$/.test(key)||["←","完成","+/-","C"].includes(key)){e.preventDefault();toolKey(key);}});
 extraDialog.addEventListener("close",closeToolKeyboard);
-extraDialog.querySelector(".sheet-handle").addEventListener("click",()=>extraDialog.close());
+const sheetHandle=extraDialog.querySelector(".sheet-handle");
+let sheetDrag=null,suppressHandleClick=false;
+sheetHandle.addEventListener("pointerdown",e=>{sheetDrag={id:e.pointerId,y:e.clientY,t:performance.now()};suppressHandleClick=false;sheetHandle.setPointerCapture?.(e.pointerId);});
+sheetHandle.addEventListener("pointermove",e=>{if(sheetDrag?.id!==e.pointerId)return;const dy=Math.max(0,e.clientY-sheetDrag.y);extraDialog.style.translate="0 "+Math.min(dy,180)+"px";});
+function finishSheetDrag(e){
+    if(sheetDrag?.id!==e.pointerId)return;
+    const dy=Math.max(0,e.clientY-sheetDrag.y),velocity=dy/Math.max(1,performance.now()-sheetDrag.t);sheetDrag=null;
+    extraDialog.style.translate="";
+    if(e.type==="pointerup"&&(dy>65||dy>25&&velocity>.55)){suppressHandleClick=true;extraDialog.close();}
+    else if(dy>3){suppressHandleClick=true;if(motionAllowed())extraDialog.animate([{translate:"0 "+Math.min(dy,180)+"px"},{translate:"0 0"}],{duration:200,easing:"cubic-bezier(.2,.8,.25,1)"});}
+}
+sheetHandle.addEventListener("pointerup",finishSheetDrag);sheetHandle.addEventListener("pointercancel",finishSheetDrag);
+sheetHandle.addEventListener("click",()=>{if(!suppressHandleClick)extraDialog.close();suppressHandleClick=false;});
 extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")&&activeToolInput)closeToolKeyboard();});
 document.getElementById("extraClose").onclick=()=>extraDialog.close();
 document.getElementById("extraSave").onclick=async()=>{const r=calcExtra();if(!r)return;try{await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch{extraStatus.textContent="历史保存失败";}};
@@ -763,7 +804,8 @@ document.getElementById("extraCopy").onclick=async()=>{const r=calcExtra();if(!r
 const appFrame=document.querySelector(".app-shell");
 function resolveAppHeight({inner,client,visual,scale=1}){
     // Never extend into OS-owned space or beyond the actually visible viewport.
-    const candidates=[inner,client,scale>=.98&&scale<=1.02?visual:0].filter(n=>Number.isFinite(n)&&n>0);
+    const candidates=[inner,scale>=.98&&scale<=1.02?visual:0].filter(n=>Number.isFinite(n)&&n>0);
+    if(!candidates.length&&client>0)candidates.push(client);
     return candidates.length?Math.floor(Math.min(...candidates)):0;
 }
 function viewportMeasurements(){
@@ -831,7 +873,18 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.9.4 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom);
+    const info="V0.9.5 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
+
+const settingsMenu=document.getElementById("settingsMenu"),settingsTrigger=document.getElementById("openSettingsBtn");
+settingsTrigger.addEventListener("click",()=>{
+    if(settingsMenu.open){settingsMenu.close();return;}
+    const r=settingsTrigger.getBoundingClientRect();
+    settingsMenu.style.setProperty("--settings-top",r.bottom+7+"px");
+    settingsMenu.style.setProperty("--menu-right",Math.max(8,innerWidth-r.right)+"px");
+    settingsMenu.showModal();settingsTrigger.setAttribute("aria-expanded","true");
+});
+settingsMenu.addEventListener("close",()=>settingsTrigger.setAttribute("aria-expanded","false"));
+document.getElementById("closeSettingsBtn").addEventListener("click",()=>settingsMenu.close());

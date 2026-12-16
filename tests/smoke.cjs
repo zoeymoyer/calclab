@@ -6,7 +6,7 @@ async function test(engine, name) {
   try {
     for (const [width,height] of [[375,667],[390,844],[430,932],[1280,720],[1440,900]]) {
       const mobile = width < 768;
-      const context = await browser.newContext({viewport:{width,height}, ...(mobile ? {hasTouch:true,isMobile:true,deviceScaleFactor:2} : {})});
+      const context = await browser.newContext({viewport:{width,height}, reducedMotion:"reduce", ...(mobile ? {hasTouch:true,isMobile:true,deviceScaleFactor:2} : {})});
       const page = await context.newPage();
       if(mobile)await page.addInitScript(()=>{Object.defineProperty(navigator,"standalone",{value:true,configurable:true});});
       const errors=[];
@@ -59,6 +59,10 @@ async function test(engine, name) {
         assert.ok(Math.abs(g.keyW-g.keyH)<=2,"numeric key not round");
         assert.ok(Math.abs(g.keyTop-g.displayBottom)<=2,"gap above keypad");
       }
+      assert.equal(await menu.locator("#checkUpdateBtn,#layoutInfoBtn").count(),0,"settings leaked into tools");
+      await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
+      assert.match(await page.locator(".settings-version").innerText(),/V0.9.5/);
+      await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.locator("#overlayShade").isVisible()));
       const order=await page.locator(".keypad button").evaluateAll(bs=>[bs[4].id,bs[9].id,bs[14].id,bs[19].dataset.action]);
       assert.deepEqual(order,["openHistoryBtn","scienceToggle","openFunctionMenu","equals"]);
       // Touch every physical calculator key; only the actual trash key may open confirmation.
@@ -177,6 +181,25 @@ async function test(engine, name) {
           assert.equal(await page.evaluate(()=>evaluateExpression("8*7")),56);
           await context.setOffline(false);
         }
+      }
+      if(width===390){
+        // Motion-enabled regression: close/reopen quickly and ensure no ghost overlay or input lock.
+        await page.emulateMedia({reducedMotion:"no-preference"});
+        await page.locator("#openSettingsBtn").click();
+        await page.locator("#closeSettingsBtn").click();
+        await page.locator("#settingsMenu").waitFor({state:"hidden"});
+        await page.locator("#openFunctionMenu").click();
+        await page.locator('[data-menu-extra="loan"]').click();
+        await page.locator('#extraFields [data-field="0"]').click();
+        await page.locator('[data-tool-key="7"]').click();
+        await page.locator('[data-tool-key="完成"]').click();
+        await page.locator("#toolKeyboard").waitFor({state:"hidden"});
+        await page.locator("#extraClose").click();
+        await page.locator("#extraDialog").waitFor({state:"hidden"});
+        assert.ok(!(await page.locator("#overlayShade").isVisible()));
+        await page.locator('[data-action="clear"]').click();
+        await page.locator('[data-insert="7"]').click();
+        assert.equal(await page.locator("#liveResult").innerText(),"7");
       }
       assert.deepEqual(errors,[]);
       console.log(name,width,height,"passed");
