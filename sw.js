@@ -1,6 +1,6 @@
 // Cache the complete immutable release before making it available.
-const CACHE = 'calclab-v0.9.9';
-const CORE = ['./index.html','./style.css?v=0.9.9','./app.js?v=0.9.9','./manifest.webmanifest','./icons/icon-192.png','./icons/icon.svg'];
+const CACHE = 'calclab-v0.10.0';
+const CORE = ['./index.html','./style.css?v=0.10.0','./app.js?v=0.10.0','./manifest.webmanifest','./icons/icon-192.png','./icons/icon.svg'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(CORE.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})));

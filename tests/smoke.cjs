@@ -65,8 +65,35 @@ async function test(engine, name) {
       assert.equal(await menu.locator(".function-menu-top > button").count(),2);
       assert.ok(await menu.locator('[data-menu-extra="custom"]').isVisible());
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
-      assert.match(await page.locator(".settings-version").innerText(),/V0.9.9/);
+      assert.match(await page.locator(".settings-version").innerText(),/V0.10.0/);
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.locator("#overlayShade").isVisible()));
+      const centered=await page.locator(".keypad .number-key .key-glyph").evaluateAll(es=>es.every(e=>{const a=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<2;}));
+      assert.ok(centered,"key glyph not centered");
+      assert.equal(await page.evaluate(()=>rmbUpper("1001000.05")),"壹佰万壹仟元零伍分");
+      assert.equal(await page.evaluate(()=>rmbUpper("0")),"零元整");
+      assert.equal(await page.evaluate(()=>rmbUpper("10001.01")),"壹万零壹元零壹分");
+      assert.equal(await page.evaluate(()=>lifeData("2000-01-01",80,"2020-01-01").age),20);
+      assert.equal(await page.evaluate(()=>countdownTarget(["holiday","","2026-12-16","18:00"],new Date(2026,11,16,12)).label),"元旦");
+      await functionButton.click();await page.locator("#openSettingsBtn").click();
+      await page.locator("#decimalSetting").evaluate(e=>{e.value="2";e.dispatchEvent(new Event("input",{bubbles:true}));});
+      await page.locator("#groupingSetting").uncheck();
+      assert.equal(await page.evaluate(()=>formatNumber(1234.567)),"1234.57");
+      await page.locator("#historySizeSetting").evaluate(e=>{e.value="125";e.dispatchEvent(new Event("input",{bubbles:true}));});
+      assert.equal(await page.evaluate(()=>document.documentElement.style.getPropertyValue("--history-scale")),"1.25");
+      await page.locator("#decimalSetting").evaluate(e=>{e.value="12";e.dispatchEvent(new Event("input",{bubbles:true}));});
+      await page.locator("#historySizeSetting").evaluate(e=>{e.value="100";e.dispatchEvent(new Event("input",{bubbles:true}));});
+      await page.locator("#groupingSetting").check();
+      await page.locator("#closeSettingsBtn").click();
+      if(width===390){
+        await functionButton.click();await page.locator('[data-menu-extra="countdown"]').click();
+        await page.locator(".countdown-save").click();assert.equal(await page.locator(".countdown-entry").count(),1);
+        await page.locator(".countdown-delete").click();assert.equal(await page.locator(".countdown-entry").count(),0);
+        await page.locator(".sheet-handle").click();
+        await functionButton.click();await page.locator('[data-menu-extra="rmb"]').click();
+        await page.locator('#extraFields [data-field="0"]').click();for(const k of ["1","2",".","3","4"])await page.locator('[data-tool-key="'+k+'"]').click();
+        assert.match(await page.locator("#extraResult").innerText(),/壹拾贰元叁角肆分/);
+        await page.locator(".sheet-handle").click();
+      }
       const order=await page.locator(".keypad button").evaluateAll(bs=>[bs[4].id,bs[9].id,bs[14].id,bs[19].dataset.action]);
       assert.deepEqual(order,["openHistoryBtn","scienceToggle","openFunctionMenu","equals"]);
       // Touch every physical calculator key; only the actual trash key may open confirmation.

@@ -96,6 +96,11 @@ const MAX_HISTORY = 1000;
 
 let dbPromise;
 const settings = {getItem(k){try{return localStorage.getItem(k);}catch{return null;}},setItem(k,v){try{localStorage.setItem(k,v);}catch{}}};
+const clampPref=(v,min,max,fallback)=>v===null||v===""||!Number.isFinite(Number(v))?fallback:Math.max(min,Math.min(max,Math.round(Number(v))));
+let displayPrefs={decimals:clampPref(settings.getItem("calclab-decimals"),0,12,12),historySize:clampPref(settings.getItem("calclab-history-size"),75,150,100),grouping:settings.getItem("calclab-grouping")!=="false"};
+function groupDisplay(s){return displayPrefs.grouping?s.replace(/^-?\d+/,m=>m.replace(/\B(?=(\d{3})+(?!\d))/g,",")):s.replaceAll(",","");}
+function historyExpression(item){return item.type==="basic"?String(item.expression).replace(/\d[\d,]*(?:\.\d*)?(?:[eE][+-]?\d+)?/g,s=>groupDisplay(s.replaceAll(",",""))):item.expression;}
+function historyResult(item){return item.type==="basic"&&Number.isFinite(item.rawResult)?formatNumber(item.rawResult):item.result;}
 let angleMode = settings.getItem("calclab-angle-mode") || "deg";
 let secondMode = false;
 let memoryValue = Number(settings.getItem("calclab-memory") || "0");
@@ -322,7 +327,7 @@ function evaluateExpression(text) {
     const out=add();if(i!==src.length)throw Error("表达式不完整");if(!Number.isFinite(out.value))throw Error("结果超出范围");return out.value;
 }
 function roundSafe(value){return value===0?0:Number(value.toPrecision(15));}
-function formatNumber(value){const v=roundSafe(value);return Math.abs(v)>=1e15||(v!==0&&Math.abs(v)<1e-10)?v.toExponential(10).replace(/\.?0+e/,"e"):new Intl.NumberFormat("zh-CN",{maximumFractionDigits:12,useGrouping:true}).format(v);}
+function formatNumber(value){const v=roundSafe(value);return Math.abs(v)>=1e15||(v!==0&&Math.abs(v)<1e-10)?v.toExponential(Math.min(10,displayPrefs.decimals)).replace(/\.?0+e/,"e"):new Intl.NumberFormat("zh-CN",{maximumFractionDigits:displayPrefs.decimals,useGrouping:displayPrefs.grouping}).format(v);}
 function makeToken(type, display, evalValue = display, extra = {}) { return {type, display, eval: evalValue, atomic: false, ...extra}; }
 function cloneTokens(tokens) { return tokens.map(t => ({...t})); }
 
@@ -350,7 +355,7 @@ function renderExpression() {
         const span = document.createElement("span");
         span.className = "expr-token" + (index === selectedTokenIndex ? " selected" : "");
         span.dataset.index = index;
-        span.textContent = token.type==="number" && !token.scientific && /^-?\d+(?:\.\d*)?$/.test(token.display.replaceAll(",","")) ? token.display.replaceAll(",","").replace(/^-?\d+/,m=>m.replace(/\B(?=(\d{3})+(?!\d))/g,",")) : token.display;
+        span.textContent = token.type==="number" && !token.scientific && /^-?\d+(?:\.\d*)?$/.test(token.display.replaceAll(",","")) ? groupDisplay(token.display.replaceAll(",","")) : token.display;
         expressionEl.append(span);
     });
     requestAnimationFrame(()=>{const wrap=expressionEl.parentElement,s=expressionEl.querySelector(".selected");if(!s)return;const a=wrap.getBoundingClientRect(),b=s.getBoundingClientRect();if(b.right>a.right)wrap.scrollLeft+=b.right-a.right;else if(b.left<a.left)wrap.scrollLeft-=a.left-b.left;});
@@ -603,10 +608,10 @@ function restoreHistory(item) {
 function historyRow(item, full = false) {
     const row = document.createElement("div"); row.className = "history-row";
     const main = document.createElement("div"); main.className = "history-main";
-    const expr = document.createElement("div"); expr.className = "history-expression"; expr.textContent = item.expression;
+    const expr = document.createElement("div"); expr.className = "history-expression"; expr.textContent = historyExpression(item);
     const time = document.createElement("div"); time.className = "history-time"; time.textContent = timeText(item.createdAt);
     main.append(expr, time);
-    const ans = document.createElement("div"); ans.className = "history-result"; ans.textContent = item.result;
+    const ans = document.createElement("div"); ans.className = "history-result"; ans.textContent = historyResult(item);
     row.append(main, ans);
     if (full) {
         const del = document.createElement("button"); del.className = "delete-history"; del.type = "button"; del.setAttribute("aria-label", "删除记录");
@@ -625,7 +630,7 @@ function renderRecent(items) {
         if(day!==previousDay){const title=document.createElement("div");title.className="recent-group-label";title.textContent=day;stack.append(title);previousDay=day;}
         const row=document.createElement("div");row.className="recent-row";
         row.innerHTML='<span class="expr"></span><span class="ans"></span>';
-        row.querySelector(".expr").textContent=item.expression;row.querySelector(".ans").textContent=item.result;
+        row.querySelector(".expr").textContent=historyExpression(item);row.querySelector(".ans").textContent=historyResult(item);
         row.addEventListener("click",()=>restoreHistory(item));stack.append(row);
     });
     recentHistoryEl.replaceChildren(stack);
@@ -711,7 +716,7 @@ const todayISO=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth
 const days=d=>Date.parse(d+"T00:00:00Z")/86400000;
 const iso=n=>new Date(n*86400000).toISOString().slice(0,10);
 const pct=n=>n.toFixed(2)+"%";
-const money=n=>new Intl.NumberFormat("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2}).format(n)+" 元";
+const money=n=>new Intl.NumberFormat("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:displayPrefs.grouping}).format(n)+" 元";
 const number=(label,unit="",value="")=>({label,type:"number",unit,value});
 const choice=(label,options,value=options[0][0])=>({label,type:"select",options,value});
 const date=(label,value=todayISO)=>({label,type:"date",value});
@@ -726,6 +731,43 @@ function loanValues(p,n,annual,method){
     const first=method==="principal"?p/n+p*r:monthly,last=method==="principal"?p/n+p/n*r:monthly;
     return {total,interest:total-p,first,last,ear:Math.expm1(12*Math.log1p(r))*100};
 }
+
+function localDateTime(d,t="00:00"){const [y,m,day]=d.split("-").map(Number),[h,min]=t.split(":").map(Number);return new Date(y,m-1,day,h,min,0,0);}
+function annualDate(d,year){const m=+d.slice(5,7),day=+d.slice(8,10);return year+"-"+String(m).padStart(2,"0")+"-"+String(Math.min(day,new Date(year,m,0).getDate())).padStart(2,"0");}
+const holidayStarts=[["2027-01-01","元旦"],["2027-02-05","春节假期"],["2027-04-03","清明节假期"],["2027-05-01","劳动节假期"],["2027-06-09","端午节"],["2027-09-15","中秋节"],["2027-10-01","国庆节假期"]];
+function countdownTarget(values,now=new Date()){
+    const [kind,name,date,time]=values,today=todayFor(now),clock=time||"18:00";
+    let target,label=name.trim();
+    if(kind==="weekend"){target=localDateTime(today);const add=(6-target.getDay()+7)%7;target.setDate(target.getDate()+add);if(target<now&&target.getDay()!==now.getDay())target.setDate(target.getDate()+7);label=label||"周末";}
+    else if(kind==="offwork"){target=localDateTime(today,clock);while(target<=now||[0,6].includes(target.getDay())){target.setDate(target.getDate()+1);}label=label||"下班";}
+    else if(kind==="holiday"){const next=holidayStarts.find(x=>localDateTime(x[0])>=localDateTime(today));if(!next)throw Error("2027 年假期数据已用完，请选择自定义日期");target=localDateTime(next[0]);label=label||next[1];}
+    else if(kind==="birthday"||kind==="anniversary"){let d=annualDate(date,now.getFullYear());if(d<today)d=annualDate(date,now.getFullYear()+1);target=localDateTime(d);label=label||(kind==="birthday"?"生日":"纪念日");}
+    else{target=localDateTime(date,clock);label=label||"自定义事件";}
+    if(!Number.isFinite(+target))throw Error("请选择有效日期和时间");
+    return {target,label};
+}
+function todayFor(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");}
+function countdownRows(values,now=new Date()){
+    const {target,label}=countdownTarget(values,now),diff=target-now,seconds=Math.floor(Math.abs(diff)/1000),day=Math.floor(seconds/86400),h=Math.floor(seconds%86400/3600),m=Math.floor(seconds%3600/60),s=seconds%60;
+    return [["事件",label],["目标时间",todayFor(target)+" "+String(target.getHours()).padStart(2,"0")+":"+String(target.getMinutes()).padStart(2,"0")],["自然日差",String(days(todayFor(target))-days(todayFor(now)))+" 天"],[diff<0?"已过去":"剩余时间",day+" 天 "+h+" 小时 "+m+" 分 "+s+" 秒"]];
+}
+function lifeData(birth,expected,now=todayISO()){
+    const elapsed=days(now)-days(birth);if(!Number.isFinite(elapsed)||elapsed<0||!Number.isInteger(expected)||expected<1||expected>150)throw Error("出生日期不能晚于今天，参考年龄为 1–150 岁");
+    const year=+now.slice(0,4),by=+birth.slice(0,4);let age=year-by-(now<annualDate(birth,year)?1:0);
+    const target=annualDate(birth,by+expected),total=days(target)-days(birth),ratio=elapsed/total;
+    return {age,elapsed,target,ratio,remaining:Math.max(0,days(target)-days(now))};
+}
+function rmbUpper(raw){
+    const str=String(raw).trim();if(!/^\d{1,12}(?:\.\d{0,2})?$/.test(str))throw Error("请输入非负金额，整数最多12位，小数最多2位");
+    const [whole,frac=""]=str.split("."),n=BigInt(whole),decimal=frac.padEnd(2,"0");
+    const digits="零壹贰叁肆伍陆柒捌玖",places=["","拾","佰","仟"],groups=["","万","亿"];
+    function four(v){let out="",zero=false;for(let i=3;i>=0;i--){const d=Math.floor(v/10**i)%10;if(d){if(zero&&out)out+="零";out+=digits[d]+places[i];zero=false;}else if(out)zero=true;}return out;}
+    let v=n,parts=[];while(v>0n){parts.push(Number(v%10000n));v/=10000n;}
+    let out="",pending=false;for(let i=parts.length-1;i>=0;i--){const p=parts[i];if(!p){if(out)pending=true;continue;}if(out&&(pending||p<1000))out+="零";out+=four(p)+groups[i];pending=false;}
+    out=(out||"零")+"元";const j=+decimal[0],fen=+decimal[1];return out+(!j&&!fen?"整":(j?digits[j]+"角":fen?"零":"")+(fen?digits[fen]+"分":""));
+}
+const savedCountdowns=()=>{try{const a=JSON.parse(settings.getItem("calclab-countdowns")||"[]");return Array.isArray(a)?a:[];}catch{return [];}};
+function saveCountdown(values){countdownTarget(values);const a=savedCountdowns();a.unshift({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),values});settings.setItem("calclab-countdowns",JSON.stringify(a.slice(0,100)));}
 const units={
  length:[["km","千米",1000],["m","米",1],["dm","分米",.1],["cm","厘米",.01],["mm","毫米",.001],["um","微米",1e-6],["nm","纳米",1e-9],["pm","皮米",1e-12],["mi","英里",1609.344],["yd","码",.9144],["ft","英尺",.3048],["in","英寸",.0254],["nmi","海里",1852]],
  area:[["km2","平方千米",1e6],["m2","平方米",1],["dm2","平方分米",.01],["cm2","平方厘米",1e-4],["mm2","平方毫米",1e-6],["ha","公顷",1e4],["a","公亩",100],["mu","亩",2000/3],["acre","英亩",4046.8564224],["ft2","平方英尺",.09290304]],
@@ -761,6 +803,9 @@ const extraConfig={
  reverse:{title:"反推贷款利率",hint:"等额本息、固定月供、无额外费用；实际到账本金用于反推现金流利率。",fields:[number("实际到账本金","元"),number("贷款期限","月"),number("每月还款","元")],calc:([p,n,m])=>{if(!(p>0&&m>0&&Number.isInteger(n)&&n>0&&n<=1200))throw Error("请检查本金、月供和期限");if(m*n<p-1e-7)throw Error("总还款小于本金，无法反推非负利率");let lo=0,hi=1;const payment=r=>r===0?p/n:p*r/(-Math.expm1(-n*Math.log1p(r)));while(payment(hi)<m&&hi<1e6)hi*=2;if(payment(hi)<m)throw Error("利率超出计算范围");for(let i=0;i<100;i++){const mid=(lo+hi)/2;if(payment(mid)>m)hi=mid;else lo=mid;}const r=(lo+hi)/2;return [["月利率",pct(r*100)],["名义年利率",pct(r*1200)],["有效年化",pct(Math.expm1(12*Math.log1p(r))*100)],["总利息",money(m*n-p)],["总计还款",money(m*n)]];}},
  discount:{title:"折扣计算器",hint:"输入原价与折扣百分比，例如 80% 即 8 折。",fields:[number("原价","元"),number("折扣","%","80")],calc:([p,d])=>{if(p<0||d<0||d>100)throw Error("原价不能为负，折扣应在 0–100%");return [["折后价",money(p*d/100)],["优惠金额",money(p*(1-d/100))],["折数",formatNumber(d/10)+" 折"]];}},
  discountReverse:{title:"反推折扣",hint:"折扣 = 支付价 ÷ 原价；优惠率 = 1 − 折扣。",fields:[number("支付价","元"),number("原价","元")],calc:([paid,original])=>{if(original<=0||paid<0||paid>original)throw Error("原价须大于 0，支付价须在 0 至原价之间");const r=paid/original;return [["折数",formatNumber(r*10)+" 折"],["折扣比例",pct(r*100)],["优惠率",pct((1-r)*100)],["优惠金额",money(original-paid)]];}},
+ countdown:{title:"倒计时 / 纪念日",hint:"按设备当地时间；周末指周六零点，下班默认工作日 18:00（不考虑调休）；节假日使用中国大陆 2027 年官方假期起始日。生日与纪念日按公历每年重复。",fields:[choice("事件类型",[["weekend","周末"],["offwork","下班"],["holiday","下个节假日"],["birthday","生日"],["anniversary","纪念日"],["custom","自定义"]]),{label:"名称（选填）",type:"text",value:"",optional:true},date("日期"),{label:"时间",type:"time",value:"18:00"}],calc:values=>countdownRows(values)},
+ life:{title:"人生旅程",hint:"参考年龄可自行调整，仅是时间进度假设，不代表预期寿命。按公历自然日计算。",fields:[date("出生日期",""),number("参考年龄","岁","80")],calc:([birth,target])=>{const r=lifeData(birth,target);return [["当前年龄",r.age+" 周岁"],["已经历",r.elapsed+" 天"],["参考目标日期",r.target],["人生进度",pct(r.ratio*100)],["距离参考目标",r.remaining+" 天"]];}},
+ rmb:{title:"人民币大写",hint:"支持非负人民币金额，最多12位整数、2位小数。",fields:[{label:"金额",type:"number",unit:"元",value:"",raw:true}],calc:([raw])=>[["人民币大写",rmbUpper(raw)]]},
  unit:{title:"单位换算",hint:"点击任意单位输入数值，其他单位实时联动。",fields:[],calc:([kind,v,a,b])=>[["换算结果",formatNumber(convertUnit(kind,v,a,b))+" "+unitSymbol(kind,b)]]},
  custom:{title:"自定义公式",hint:"使用变量 A、B 和 + − × ÷ ^ ( )。例如 (B-A)/B*100；单位仅用于显示。",fields:[{label:"公式",type:"text",value:"(B-A)/B*100"},number("A"),number("B"),choice("结果单位",[["%","%"],["pp","pp"],["","无单位"],["元","元"]])],calc:([formula,a,b,u])=>{if(!/^[AB0-9.\s+\-−×÷*/^()]+$/i.test(formula)||formula.length>180)throw Error("公式仅支持 A、B、数字及基本运算");const exp=formula.toUpperCase().replace(/A/g,"("+a+")").replace(/B/g,"("+b+")");const result=evaluateExpression(exp);if(result===null||!Number.isFinite(result))throw Error("公式无效");return [["计算结果",formatNumber(result)+u]];}}
 };
@@ -871,7 +916,7 @@ function calcUnitSheet(){
 }
 function updateMetricFields(){const inputs=extraFields.querySelectorAll("[data-field]"),mode=inputs[0].value,type=inputs[3].value;inputs[1].closest(".sheet-row").querySelector(".sheet-label").textContent=mode==="normal"?"当前值":"本期";inputs[2].closest(".sheet-row").querySelector(".sheet-label").textContent=mode==="normal"?"对比值":mode==="yoy"?"同期":"上期";for(const i of [1,2])inputs[i].closest(".sheet-row").querySelector(".sheet-unit").textContent=unitNames[type]||"";}
 function openExtra(key,values){
-    const cfg=extraConfig[key];if(!cfg)return;activeExtra=key;closeToolKeyboard();setSheetMore(false);
+    const cfg=extraConfig[key];if(!cfg)return;activeExtra=key;closeToolKeyboard();setSheetMore(false);document.getElementById("toolSupplement").hidden=true;document.getElementById("toolSupplement").replaceChildren();
     extraDialog.classList.toggle("unit-sheet",key==="unit");unitTabs.hidden=key!=="unit";
     document.getElementById("extraTitle").textContent=cfg.title;document.getElementById("extraHint").textContent=cfg.hint;extraFields.replaceChildren();extraStatus.textContent="";
     if(key==="unit"){
@@ -884,16 +929,17 @@ function openExtra(key,values){
         const control=document.createElement("span");control.className="sheet-control";
         const inp=document.createElement(field.type==="number"?"button":field.type==="select"?"select":"input");inp.dataset.field=String(i);inp.setAttribute("aria-label",field.label);
         if(field.type==="select"){for(const [value,name] of field.options)inp.add(new Option(name,value));}
-        else if(field.type==="number"){inp.type="button";inp.className="sheet-number";inp.addEventListener("click",()=>focusToolInput(inp));}else{inp.type=field.type==="date"?"date":"text";inp.addEventListener("focus",closeToolKeyboard);}
+        else if(field.type==="number"){inp.type="button";inp.className="sheet-number";inp.addEventListener("click",()=>focusToolInput(inp));}else{inp.type=["date","time"].includes(field.type)?field.type:"text";inp.addEventListener("focus",closeToolKeyboard);}
         inp.value=values?.[i]??(typeof field.value==="function"?field.value():field.value);
         if(field.type==="number")renderToolNumber(inp);
-        inp.addEventListener("input",()=>{if(key==="metric")updateMetricFields();calcExtra();});
+        inp.addEventListener("input",()=>{if(key==="metric")updateMetricFields();if(key==="countdown")updateCountdownFields();calcExtra();});
         inp.addEventListener("change",()=>{if(key==="metric")updateMetricFields();calcExtra();});
         if(field.type==="select")inp.addEventListener("focus",closeToolKeyboard);
         control.append(inp);const unit=document.createElement("span");unit.className="sheet-unit";unit.textContent=field.unit||"";control.append(unit);row.append(control);extraFields.append(row);
         if(field.type==="number")row.addEventListener("click",e=>{if(!inp.contains(e.target))focusToolInput(inp);});
     });
     if(key==="metric")updateMetricFields();
+    if(key==="countdown")updateCountdownFields();
     if(!extraDialog.open)extraDialog.showModal();
     extraDialog.querySelector(".sheet-body").scrollTop=0;calcExtra();
 }
@@ -901,11 +947,11 @@ function calcExtra(){
     if(activeExtra==="unit")return calcUnitSheet();
     const cfg=extraConfig[activeExtra],inputs=[...extraFields.querySelectorAll("[data-field]")];extraResult.replaceChildren();extraStatus.textContent="";
     try{
-        if(inputs.some((x,i)=>cfg.fields[i].type!=="select"&&!x.value.trim()))throw Error("输入数值后实时显示结果");
-        const values=inputs.map((x,i)=>cfg.fields[i].type==="number"?Number(x.value):x.value);
+        if(inputs.some((x,i)=>cfg.fields[i].type!=="select"&&!cfg.fields[i].optional&&!x.value.trim()))throw Error("输入数值后实时显示结果");
+        const values=inputs.map((x,i)=>cfg.fields[i].type==="number"&&!cfg.fields[i].raw?Number(x.value):x.value);
         if(values.some(x=>typeof x==="number"&&!Number.isFinite(x)))throw Error("数值无效");
-        const rows=cfg.calc(values);rows.forEach(([k,v])=>{const row=document.createElement("div");row.className="sheet-row result-row";const label=document.createElement("span"),val=document.createElement("strong");label.textContent=k;val.textContent=v;row.append(label,val);extraResult.append(row);});return {values,rows};
-    }catch(e){const row=document.createElement("div");row.className="sheet-placeholder";row.textContent=e.message;extraResult.append(row);return null;}
+        const rows=cfg.calc(values);rows.forEach(([k,v])=>{const row=document.createElement("div");row.className="sheet-row result-row";const label=document.createElement("span"),val=document.createElement("strong");label.textContent=k;val.textContent=v;row.append(label,val);extraResult.append(row);});renderToolSupplement(values);return {values,rows};
+    }catch(e){const row=document.createElement("div");row.className="sheet-placeholder";row.textContent=e.message;extraResult.append(row);renderToolSupplement(null);return null;}
 }
 function renderToolNumber(inp){inp.textContent=inp.value||"0";inp.classList.toggle("is-placeholder",!inp.value);}
 function toolKey(k){
@@ -961,7 +1007,7 @@ for(const target of [sheetHandle,sheetHead]){
 sheetHandle.addEventListener("click",()=>{if(!suppressHandleClick)extraDialog.close();suppressHandleClick=false;});
 extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")&&activeToolInput)closeToolKeyboard();});
 
-document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch{extraStatus.textContent="历史保存失败";}};
+document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){saveCountdown(r.values);renderToolSupplement(r.values);extraStatus.textContent="倒计时已保存";return;}await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch{extraStatus.textContent="历史保存失败";}};
 document.getElementById("extraCopy").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
 
 /* Measure the real standalone layout viewport; safe-area padding is handled by CSS. */
@@ -1011,6 +1057,7 @@ function showFunctionMenu(){
     functionMenu.style.setProperty("--menu-bottom",bottom+"px");
     functionMenu.style.setProperty("--menu-height",targetHeight+"px");
     functionMenu.showModal();
+    requestAnimationFrame(()=>showScrollIndicator());
     functionTrigger.setAttribute("aria-expanded","true");
 }
 functionTrigger.addEventListener("click",()=>{if(functionMenu.open)functionMenu.close();else showFunctionMenu();});
@@ -1041,7 +1088,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.9.9 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.10.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1064,6 +1111,7 @@ function installElasticScroll(sc,content){
     function reset(animate=false){
         start=null;if(motion){motion.cancel();motion=null;}
         const from=offset;offset=0;content.style.translate="";
+        if(sc.classList.contains("function-scroll"))functionMenu.style.transform="";
         if(animate&&from)motion=springAnimate(content,{y:from},{y:0},{duration:500});
     }
     sc.classList.add("elastic-scroll");
@@ -1085,6 +1133,7 @@ function installElasticScroll(sc,content){
         const delta=y-start.edgeY;
         offset=Math.sign(delta)===start.direction?rubberDistance(delta):0;
         content.style.translate="0 "+offset+"px";
+        if(sc===functionScroll){functionMenu.style.transform="scaleX("+(1-Math.min(.025,Math.abs(offset)*.00065))+")";}
     },{passive:false});
     sc.addEventListener("touchend",()=>reset(true),{passive:true});
     sc.addEventListener("touchcancel",()=>reset(true),{passive:true});
@@ -1092,7 +1141,7 @@ function installElasticScroll(sc,content){
 }
 const functionScroll=functionMenu.querySelector(".function-scroll"),functionContent=functionMenu.querySelector(".function-menu-content");
 const menuElastic=installElasticScroll(functionScroll,functionContent);
-function resetMenuRubber(){menuElastic.reset();}
+function resetMenuRubber(){menuElastic.reset();functionMenu.style.transform="";}
 const elasticAreas=[
     [functionMenu,menuElastic],
     [settingsMenu,installElasticScroll(settingsMenu.querySelector(".menu-list"),settingsMenu.querySelector(".settings-scroll-content"))],
@@ -1174,3 +1223,106 @@ const mainMenuHighlight=installMenuHighlight(functionMenu,functionContent);
 const settingsHighlight=installMenuHighlight(settingsMenu,settingsMenu.querySelector(".settings-scroll-content"));
 const moreHighlight=installMenuHighlight(sheetMoreMenu,sheetMoreMenu);
 extraDialog.addEventListener("close",()=>moreHighlight.clear());
+
+/* Local countdown dashboard and progress card. */
+const toolSupplement=document.getElementById("toolSupplement");
+function updateCountdownFields(){
+    const inputs=extraFields.querySelectorAll("[data-field]");if(inputs.length<4)return;
+    const kind=inputs[0].value;
+    inputs[2].closest(".sheet-row").hidden=!["birthday","anniversary","custom"].includes(kind);
+    inputs[3].closest(".sheet-row").hidden=!["offwork","custom"].includes(kind);
+}
+function renderToolSupplement(values){
+    toolSupplement.hidden=!["countdown","life"].includes(activeExtra);
+    if(toolSupplement.hidden)return;
+    if(activeExtra==="life"){
+        toolSupplement.replaceChildren();if(!values)return;
+        const r=lifeData(...values),p=document.createElement("div");p.className="life-progress";const title=document.createElement("div");title.textContent="人生时间进度（参考） "+pct(r.ratio*100);const bar=document.createElement("progress");bar.max=1;bar.value=Math.min(1,r.ratio);p.append(title,bar);toolSupplement.append(p);return;
+    }
+    // Do not rebuild the saved rows every second; only update their live text.
+    if(!toolSupplement.querySelector(".countdown-saved")||toolSupplement.dataset.count!==String(savedCountdowns().map(x=>x.id).join(","))){
+        toolSupplement.replaceChildren();toolSupplement.dataset.count=savedCountdowns().map(x=>x.id).join(",");
+        const save=document.createElement("button");save.type="button";save.className="countdown-save";save.textContent="＋ 保存此倒计时";save.onclick=()=>{const r=calcExtra();if(r){saveCountdown(r.values);renderToolSupplement(r.values);extraStatus.textContent="倒计时已保存";}};toolSupplement.append(save);
+        const title=document.createElement("div");title.className="sheet-section-title";title.textContent="已保存的倒计时";toolSupplement.append(title);
+        const list=document.createElement("div");list.className="countdown-saved sheet-group";toolSupplement.append(list);
+        for(const item of savedCountdowns()){
+            const row=document.createElement("div");row.className="countdown-card";const b=document.createElement("button");b.type="button";b.className="countdown-entry";b.dataset.countdownId=item.id;b.onclick=()=>openExtra("countdown",item.values);
+            const del=document.createElement("button");del.type="button";del.className="countdown-delete";del.setAttribute("aria-label","删除倒计时");del.textContent="×";del.onclick=()=>{settings.setItem("calclab-countdowns",JSON.stringify(savedCountdowns().filter(x=>x.id!==item.id)));renderToolSupplement(values);};
+            row.append(b,del);list.append(row);
+        }
+        if(!list.children.length){const empty=document.createElement("div");empty.className="sheet-placeholder";empty.textContent="还没有保存的倒计时";list.append(empty);}
+    }
+    for(const item of savedCountdowns()){
+        const b=[...toolSupplement.querySelectorAll("[data-countdown-id]")].find(x=>x.dataset.countdownId===item.id);if(!b)continue;
+        try{const r=countdownRows(item.values);b.textContent=r[0][1]+" · "+r[3][1]+" · "+r[3][0];}catch{b.textContent="需要更新事件日期";}
+    }
+}
+setInterval(()=>{
+    if(!extraDialog.open||activeExtra!=="countdown"||document.hidden)return;
+    const inputs=[...extraFields.querySelectorAll("[data-field]")];if(inputs.length!==4)return;
+    try{const values=inputs.map(x=>x.value),rows=countdownRows(values),nodes=extraResult.querySelectorAll(".result-row strong");rows.forEach((r,i)=>{if(nodes[i])nodes[i].textContent=r[1];});renderToolSupplement(values);}catch{}
+},1000);
+
+/* Display preferences persist independently of calculation history. */
+const decimalSetting=document.getElementById("decimalSetting"),historySizeSetting=document.getElementById("historySizeSetting"),groupingSetting=document.getElementById("groupingSetting");
+function applyDisplayPrefs(refresh=false){
+    decimalSetting.value=displayPrefs.decimals;historySizeSetting.value=displayPrefs.historySize;groupingSetting.checked=displayPrefs.grouping;
+    document.getElementById("decimalValue").textContent=displayPrefs.decimals+" 位";document.getElementById("historySizeValue").textContent=displayPrefs.historySize+"%";
+    document.documentElement.style.setProperty("--history-scale",displayPrefs.historySize/100);
+    document.getElementById("historySizePreview").style.fontSize=16*displayPrefs.historySize/100+"px";
+    document.getElementById("historySizePreview").textContent=groupDisplay("1234")+" + 56 = "+formatNumber(1290);
+    if(refresh){renderExpression();updateLiveResult();refreshHistory().catch(()=>{});}
+}
+decimalSetting.addEventListener("input",()=>{displayPrefs.decimals=+decimalSetting.value;settings.setItem("calclab-decimals",String(displayPrefs.decimals));applyDisplayPrefs(true);});
+historySizeSetting.addEventListener("input",()=>{displayPrefs.historySize=+historySizeSetting.value;settings.setItem("calclab-history-size",String(displayPrefs.historySize));applyDisplayPrefs();});
+groupingSetting.addEventListener("change",()=>{displayPrefs.grouping=groupingSetting.checked;settings.setItem("calclab-grouping",String(displayPrefs.grouping));applyDisplayPrefs(true);});
+applyDisplayPrefs();
+
+/* Transient iOS-like scrollbar, outside the elastic content. */
+function installMenuScrollbar(menu,sc){
+    const rail=document.createElement("div");rail.className="menu-scroll-rail";rail.setAttribute("aria-hidden","true");const thumb=document.createElement("div");rail.append(thumb);menu.append(rail);let timer;
+    function update(){
+        if(menu.hidden)return;const height=sc.clientHeight,total=sc.scrollHeight;if(total<=height+1){rail.classList.remove("visible");return;}
+        const track=Math.max(1,height-12),size=Math.max(24,track*height/total);thumb.style.height=size+"px";thumb.style.transform="translateY("+Math.max(0,Math.min(track-size,sc.scrollTop/(total-height)*(track-size)))+"px)";
+        rail.classList.add("visible");clearTimeout(timer);timer=setTimeout(()=>rail.classList.remove("visible"),850);
+    }
+    sc.addEventListener("scroll",update,{passive:true});sc.addEventListener("touchstart",update,{passive:true});sc.addEventListener("touchmove",update,{passive:true});menu.addEventListener("close",()=>{clearTimeout(timer);rail.classList.remove("visible");});return update;
+}
+const showScrollIndicator=installMenuScrollbar(functionMenu,functionScroll);
+
+/* Long-press anywhere on the tool's content (except native controls/keyboard), then drag down.
+   Ordinary taps and scrolling are unchanged; unit horizontal swipes keep their priority. */
+let bodyHold=null,bodyBlockUntil=0;
+const sheetBody=extraDialog.querySelector(".sheet-body");
+function holdStart(e){
+    if(!extraDialog.open||extraMore.getAttribute("aria-expanded")==="true"||e.target.closest("input,select,textarea,.countdown-delete,.countdown-save"))return;
+    const p=e.touches?.[0]||e;if(e.touches&&e.touches.length!==1)return;
+    bodyHold={x:p.clientX,y:p.clientY,t:performance.now(),offset:0,dragging:false,cancel:false};
+}
+function holdMove(e){
+    if(!bodyHold||bodyHold.cancel)return;const p=e.touches?.[0]||e,dx=p.clientX-bodyHold.x,dy=p.clientY-bodyHold.y;
+    if(!bodyHold.dragging){
+        if(Math.hypot(dx,dy)<7)return;
+        if(performance.now()-bodyHold.t<260||dy<0||Math.abs(dx)>dy*.7||e.cancelable===false){bodyHold.cancel=true;return;}
+        bodyHold.dragging=true;stopOverlayMotion(extraDialog);if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}unitSwipe=null;
+        // Clear any competing scroll-edge offset.
+        const elastic=elasticAreas.find(x=>x[0]===extraDialog)?.[1];elastic?.reset();
+    }
+    if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();
+    bodyHold.offset=Math.max(0,Math.min(dy,extraDialog.offsetHeight));extraDialog.style.translate="0 "+bodyHold.offset+"px";
+}
+function holdEnd(e){
+    if(!bodyHold)return;const h=bodyHold;bodyHold=null;if(!h.dragging)return;
+    e.stopImmediatePropagation();bodyBlockUntil=performance.now()+500;
+    if(!e.type.includes("cancel")&&h.offset>90){extraDialog.close();extraDialog.style.translate="";}
+    else{extraDialog.style.translate="";sheetRestore=springAnimate(extraDialog,{y:h.offset},{y:0},{duration:480});}
+}
+sheetBody.addEventListener("touchstart",holdStart,{capture:true,passive:true});
+sheetBody.addEventListener("touchmove",holdMove,{capture:true,passive:false});
+sheetBody.addEventListener("touchend",holdEnd,{capture:true,passive:true});
+sheetBody.addEventListener("touchcancel",holdEnd,{capture:true,passive:true});
+sheetBody.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse")holdStart(e);},true);
+window.addEventListener("pointermove",e=>{if(e.pointerType==="mouse"&&bodyHold)holdMove(e);},true);
+window.addEventListener("pointerup",e=>{if(e.pointerType==="mouse")holdEnd(e);},true);
+sheetBody.addEventListener("click",e=>{if(performance.now()<bodyBlockUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
+extraDialog.addEventListener("close",()=>{bodyHold=null;});
