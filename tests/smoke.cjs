@@ -17,9 +17,9 @@ async function test(engine, name) {
       const functionButton=page.locator("#openFunctionMenu"), menu=page.locator("#functionMenu");
       const fx=page.locator('[data-action="science"]');
       const press=async(selector)=>{const el=page.locator(selector);await el.scrollIntoViewIfNeeded();if(mobile){const b=await el.boundingBox();assert.ok(b);await page.touchscreen.tap(b.x+b.width/2,b.y+b.height/2);}else await el.click();};
-      const toggleScience=async()=>{await functionButton.click();assert.ok(await menu.isVisible());await fx.click();assert.ok(!(await menu.isVisible()));};
+      const toggleScience=async()=>{await press("#scienceToggle");assert.ok(!(await menu.isVisible()));};
       if(mobile){
-        await page.addStyleTag({content:":root{--test-safe-top:59px;--test-safe-bottom:34px}"});
+        await page.addStyleTag({content:":root{--test-safe-top:59px;--test-safe-bottom:34px;--test-bottom-gap:8px}"});
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
         const g=await page.evaluate(()=>{
           const b=s=>document.querySelector(s).getBoundingClientRect();
@@ -27,12 +27,12 @@ async function test(engine, name) {
           return {top:top.top,keyW:key.width,keyH:key.height,keyBottom:keypad.bottom,frameBottom:frame.bottom,displayBottom:display.bottom,keyTop:keypad.top};
         });
         assert.ok(g.top>=58,"content under status bar");
-        assert.ok(Math.abs(g.frameBottom-g.keyBottom-24)<=2,"keypad not anchored to bottom safe area");
+        assert.ok(Math.abs(g.frameBottom-g.keyBottom-8)<=2,"keypad not anchored to bottom safe area");
         assert.ok(Math.abs(g.keyW-g.keyH)<=2,"numeric key not round");
         assert.ok(Math.abs(g.keyTop-g.displayBottom)<=2,"gap above keypad");
       }
       const order=await page.locator(".keypad button").evaluateAll(bs=>[bs[4].id,bs[9].id,bs[14].id,bs[19].dataset.action]);
-      assert.deepEqual(order,["openHistoryBtn","quickClearHistory","openFunctionMenu","equals"]);
+      assert.deepEqual(order,["openHistoryBtn","scienceToggle","openFunctionMenu","equals"]);
       // Touch every physical calculator key; only the actual trash key may open confirmation.
       for(const selector of ['[data-action="clear"]','[data-action="negate"]','[data-action="percent"]','[data-action="backspace"]',...[..."7894561230."].map(k=>'[data-insert="'+k+'"]'),...["÷","×","−","+"].map(k=>'[data-insert="'+k+'"]'),'[data-action="equals"]']){
         await press(".keypad "+selector);
@@ -42,8 +42,6 @@ async function test(engine, name) {
       await page.evaluate(()=>clearHistory());
       await press("#openFunctionMenu");assert.ok(await menu.isVisible());
       if(mobile)await page.touchscreen.tap(3,3);else await page.mouse.click(3,3);assert.ok(!(await menu.isVisible()));
-      await press("#quickClearHistory");assert.ok(await page.locator("#confirmDialog").isVisible());
-      await press("#cancelClearBtn");assert.ok(!(await page.locator("#overlayShade").isVisible()));
       await press("#openHistoryBtn");await press("#clearHistoryBtn");assert.ok(await page.locator("#confirmDialog").isVisible());
       await press("#cancelClearBtn");assert.ok(await page.locator("#historyDialog").isVisible());
       await press("#closeHistoryBtn");assert.ok(!(await page.locator("#overlayShade").isVisible()));
@@ -95,9 +93,6 @@ async function test(engine, name) {
       await page.locator("#openHistoryBtn").click();
       assert.ok(await page.locator("#historyDialog").isVisible());
       await page.locator("#closeHistoryBtn").click();
-      await page.locator("#quickClearHistory").click();
-      assert.ok(await page.locator("#confirmDialog").isVisible());
-      await page.locator("#cancelClearBtn").click();
       const display=page.locator(".display-panel");
       const before=await display.boundingBox();
       await toggleScience();
@@ -115,6 +110,24 @@ async function test(engine, name) {
       const values=await page.evaluate(()=>["0.1+0.2","100+20%","100-20%","100*20%","100/20%","(6+9)/2+1.5*4","2^3^2","-2^2","500+10%+20%"].map(e=>evaluateExpression(e)));
       [0.3,120,80,20,500,13.5,512,-4,660].forEach((v,i)=>assert.ok(Math.abs(values[i]-v)<1e-9,`math ${i}`));
       if(width===390){
+        // Reproduce incomplete bracket editing and stale live values from iPhone.
+        await page.evaluate(()=>{setExpression("(5+)÷4");selectToken(3);});
+        assert.equal(await page.locator("#liveResult").innerText(),"—");
+        await press('[data-insert="3"]');
+        assert.equal(await page.locator("#liveResult").innerText(),"2");
+        assert.equal(await page.evaluate(()=>evalExpression()),"(5+3)/4");
+        await page.evaluate(()=>{setExpression("(5+3)÷4");selectToken(4);});
+        await toggleScience();await press('[data-sci="pow2"]');
+        assert.equal(await page.locator("#liveResult").innerText(),"16");
+        await page.evaluate(()=>setExpression("4"));
+        await press('[data-sci="pow2"]');
+        assert.equal(await page.locator("#liveResult").innerText(),"16");
+        await press('[data-sci="pow3"]');
+        assert.equal(await page.locator("#liveResult").innerText(),"4,096");
+        assert.match(await page.locator("#expression").innerText(),/\(4²\)³/);
+        await press('[data-insert="2"]');
+        assert.equal(await page.locator("#liveResult").innerText(),"2");
+        await toggleScience();
         await page.locator('[data-action="clear"]').click();
         for(const ch of ["3","0"])await page.locator('[data-insert="'+ch+'"]').click();
         await toggleScience();

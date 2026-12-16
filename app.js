@@ -55,6 +55,7 @@ let expressionTokens = [];
 let committed = false;
 let saving = false;
 let selectedTokenIndex = -1;
+let closingEdit = false;
 let replaceSelectedOnNumber = true;
 
 const calculatorPage = document.getElementById("calculatorPage");
@@ -289,7 +290,9 @@ function parseDisplay(text) {
 }
 
 function displayExpression() { return expressionTokens.map(t => t.display).join(" "); }
-function evalExpression() { return expressionTokens.map(t => t.eval).join(""); }
+function evalExpression() {
+    return expressionTokens.map(t=>t.scientific?"("+t.eval+")":t.eval).join("");
+}
 function selectedToken() { return selectedTokenIndex >= 0 ? expressionTokens[selectedTokenIndex] : null; }
 
 function renderExpression() {
@@ -309,12 +312,13 @@ function selectToken(index) {
     if (!expressionTokens.length) { selectedTokenIndex = -1; renderExpression(); return; }
     selectedTokenIndex = Math.max(0, Math.min(index, expressionTokens.length - 1));
     replaceSelectedOnNumber = true;
+    closingEdit=selectedToken()?.type==="paren"&&selectedToken()?.display===")";
     renderExpression();
 }
 
 function setTokens(tokens) {
     committed=false;
-    expressionTokens = cloneTokens(tokens);
+    expressionTokens = cloneTokens(tokens);closingEdit=false;
     selectedTokenIndex = expressionTokens.length ? expressionTokens.length - 1 : -1;
     replaceSelectedOnNumber = true;
     renderExpression(); updateLiveResult();
@@ -329,43 +333,50 @@ function updateLiveResult() {
     const expr = evalExpression();
     if (!expr) { resultEl.textContent = "0";fitResult();return; }
     try { const v = evaluateExpression(expr); if (v !== null) {resultEl.textContent = formatNumber(v);fitResult();} }
-    catch (e) { if (["无法除以 0", "括号不匹配", "结果超出范围"].includes(e.message)) errorEl.textContent = e.message; }
+    catch (e) { resultEl.textContent="—";fitResult();if (["无法除以 0","括号不匹配","结果超出范围"].includes(e.message)) errorEl.textContent=e.message; }
 }
 
+function isOperand(t){return !!t&&(t.type==="number"||t.type==="percent"||t.type==="paren"&&t.display===")");}
 function insertNumber(char) {
-    if(committed){expressionTokens=[];selectedTokenIndex=-1;committed=false;}
-    if (!expressionTokens.length) {
-        const d = char === "." ? "0." : char;
-        expressionTokens.push(makeToken("number", d, d)); selectedTokenIndex = 0; replaceSelectedOnNumber = false;
-    } else {
-        const token = selectedToken();
-        if (token?.type === "number") {
-            if (replaceSelectedOnNumber || token.atomic || !/^-?[\d,.]+$/.test(token.display)) {
-                const d = char === "." ? "0." : char;
-                expressionTokens[selectedTokenIndex] = makeToken("number", d, d); replaceSelectedOnNumber = false;
-            } else {
-                const plain = token.display.replaceAll(",", "");
-                if (char === "." && plain.includes(".")) return;
-                token.eval = plain + char; token.display = token.eval;
+    if(committed){expressionTokens=[];selectedTokenIndex=-1;committed=false;closingEdit=false;}
+    const d=char==="."?"0.":char;
+    let token=selectedToken();
+    if(token?.type==="paren"&&token.display===")"){
+        const prev=expressionTokens[selectedTokenIndex-1];
+        if(closingEdit||!isOperand(prev)){
+            if(prev?.type==="number"&&!prev.atomic){selectedTokenIndex--;token=prev;replaceSelectedOnNumber=false;}
+            else{
+                const at=selectedTokenIndex;
+                if(isOperand(prev)){expressionTokens.splice(at,0,makeToken("operator","×","*",{atomic:true}));selectedTokenIndex++;}
+                expressionTokens.splice(selectedTokenIndex,0,makeToken("number",d,d));closingEdit=false;replaceSelectedOnNumber=false;renderExpression();updateLiveResult();return;
             }
-        } else {
-            const d = char === "." ? "0." : char;
-            expressionTokens.splice(selectedTokenIndex + 1, 0, makeToken("number", d, d)); selectedTokenIndex++; replaceSelectedOnNumber = false;
+        }else{
+            expressionTokens.splice(selectedTokenIndex+1,0,makeToken("operator","×","*",{atomic:true}),makeToken("number",d,d));selectedTokenIndex+=2;closingEdit=false;replaceSelectedOnNumber=false;renderExpression();updateLiveResult();return;
         }
     }
-    renderExpression(); updateLiveResult();
+    closingEdit=false;
+    if(!expressionTokens.length){expressionTokens.push(makeToken("number",d,d));selectedTokenIndex=0;replaceSelectedOnNumber=false;}
+    else if(token?.type==="number"){
+        if(replaceSelectedOnNumber||token.atomic||! /^-?[\d,.]+$/.test(token.display)){expressionTokens[selectedTokenIndex]=makeToken("number",d,d);replaceSelectedOnNumber=false;}
+        else{const plain=token.display.replaceAll(",","");if(char==="."&&plain.includes("."))return;token.eval=plain==="0"&&char!=="."?char:plain+char;token.display=token.eval;}
+    }else{
+        if(token?.type==="percent"){expressionTokens.splice(selectedTokenIndex+1,0,makeToken("operator","×","*",{atomic:true}));selectedTokenIndex++;}
+        expressionTokens.splice(selectedTokenIndex+1,0,makeToken("number",d,d));selectedTokenIndex++;replaceSelectedOnNumber=false;
+    }
+    renderExpression();updateLiveResult();
 }
-
 function insertOperator(display) {
-    if(committed){setTokens([makeToken("number",lastAnswer,String(lastAnswer).replaceAll(",",""))]);}
-    const ev = display === "×" ? "*" : display === "÷" ? "/" : display === "−" || display === "-" ? "-" : display;
-    const shown = ev === "*" ? "×" : ev === "/" ? "÷" : ev === "-" ? "−" : ev;
-    const token = makeToken("operator", shown, ev, {atomic: true});
-    if (!expressionTokens.length) {
-        if (ev === "-") { expressionTokens.push(token); selectedTokenIndex = 0; }
-    } else if (selectedToken()?.type === "operator" || selectedToken()?.type === "rootop") expressionTokens[selectedTokenIndex] = token;
-    else { expressionTokens.splice(selectedTokenIndex + 1, 0, token); selectedTokenIndex++; }
-    replaceSelectedOnNumber = true; renderExpression(); updateLiveResult();
+    if(committed)setTokens([makeToken("number",lastAnswer,String(lastAnswer).replaceAll(",",""))]);
+    closingEdit=false;
+    const ev=display==="×"?"*":display==="÷"?"/":display==="−"||display==="-"?"-":display;
+    const shown=ev==="*"?"×":ev==="/"?"÷":ev==="-"?"−":ev;
+    const token=makeToken("operator",shown,ev,{atomic:true}),current=selectedToken(),next=expressionTokens[selectedTokenIndex+1];
+    if(!expressionTokens.length){if(ev==="-"){expressionTokens.push(token);selectedTokenIndex=0;}}
+    else if(current?.type==="operator"||current?.type==="rootop"){expressionTokens[selectedTokenIndex]=token;}
+    else if(next?.type==="operator"||next?.type==="rootop"){expressionTokens[++selectedTokenIndex]=token;}
+    else if(current?.type==="paren"&&current.display==="("&&ev!=="-"&&ev!=="+")return;
+    else{expressionTokens.splice(selectedTokenIndex+1,0,token);selectedTokenIndex++;}
+    replaceSelectedOnNumber=true;renderExpression();updateLiveResult();
 }
 
 function insertAtomic(token) {
@@ -390,7 +401,7 @@ function insertValue(value) {
 }
 
 function backspace() {
-    committed=false;
+    committed=false;closingEdit=false;
     const token = selectedToken(); if (!token) return;
     if (token.type === "number" && !token.atomic && /^-?[\d,.]+$/.test(token.display)) {
         const plain = token.display.replaceAll(",", "");
@@ -415,17 +426,33 @@ function fromRad(v) { return angleMode === "deg" ? v * 180 / Math.PI : v; }
 function factorial(n) { if (!Number.isInteger(n) || n < 0 || n > 170) throw new Error("阶乘只支持 0–170 的整数"); let r = 1; for (let i = 2; i <= n; i++) r *= i; return r; }
 
 function numericContext() {
-    const t = selectedToken();
-    if (t?.type === "number") { const v = Number(t.eval); if (Number.isFinite(v)) return {value: v, display: t.display, index: selectedTokenIndex}; }
-    const v = evaluateExpression(evalExpression());
-    return {value: v ?? 0, display: displayExpression() || "0", index: -1};
+    const t=selectedToken();
+    if(t?.type==="number"){
+        const v=evaluateExpression(t.eval);
+        if(v!==null&&Number.isFinite(v))return {value:v,display:t.display,index:selectedTokenIndex,end:selectedTokenIndex,compound:t.scientific||v<0};
+    }
+    if(t?.type==="paren"&&t.display===")"){
+        let depth=0;
+        for(let i=selectedTokenIndex;i>=0;i--){
+            const tok=expressionTokens[i];
+            if(tok.type!=="paren")continue;
+            if(tok.display===")")depth++;else if(--depth===0){
+                const group=expressionTokens.slice(i,selectedTokenIndex+1),v=evaluateExpression(group.map(x=>x.scientific?"("+x.eval+")":x.eval).join(""));
+                if(v===null)throw Error("表达式不完整");
+                return {value:v,display:group.map(x=>x.display).join(" "),index:i,end:selectedTokenIndex,compound:false};
+            }
+        }
+    }
+    if(t?.type==="operator"||t?.type==="rootop"||t?.type==="paren")throw Error("请先输入完整数字或括号内容");
+    const v=evaluateExpression(evalExpression());
+    if(v===null)throw Error("请先输入数字");
+    return {value:v,display:displayExpression(),index:0,end:expressionTokens.length-1,compound:true};
 }
-
-function replaceScience(display, value, index) {
-    const t = makeToken("number", display, String(roundSafe(value)), {atomic: true, scientific: true});
-    if (index >= 0) { expressionTokens[index] = t; selectedTokenIndex = index; }
-    else { expressionTokens = [t]; selectedTokenIndex = 0; }
-    replaceSelectedOnNumber = true; renderExpression(); updateLiveResult();
+function replaceScience(display,value,index,end=index) {
+    const t=makeToken("number",display,String(roundSafe(value)),{atomic:true,scientific:true});
+    if(index>=0){expressionTokens.splice(index,end-index+1,t);selectedTokenIndex=index;}
+    else{expressionTokens=[t];selectedTokenIndex=0;}
+    closingEdit=false;replaceSelectedOnNumber=true;renderExpression();updateLiveResult();
 }
 
 function toggleSecond() {
@@ -459,10 +486,11 @@ function applyScience(action) {
             expressionTokens.splice(selectedTokenIndex + 1, 0, t); selectedTokenIndex++; renderExpression(); updateLiveResult(); return;
         }
 
-        const {value, display, index} = numericContext();
+        const {value, display, index, end, compound} = numericContext();
+        const base=compound?"("+display+")":display;
         let out, shown;
-        if (action === "pow2") { if (secondMode) { out = Math.sqrt(value); shown = `√(${display})`; } else { out = value ** 2; shown = `${display}²`; } }
-        else if (action === "pow3") { if (secondMode) { out = Math.cbrt(value); shown = `∛(${display})`; } else { out = value ** 3; shown = `${display}³`; } }
+        if (action === "pow2") { if (secondMode) { out = Math.sqrt(value); shown = `√(${display})`; } else { out = value ** 2; shown = `${base}²`; } }
+        else if (action === "pow3") { if (secondMode) { out = Math.cbrt(value); shown = `∛(${display})`; } else { out = value ** 3; shown = `${base}³`; } }
         else if (action === "exp") { if (secondMode) { out = Math.log(value); shown = `ln(${display})`; } else { out = Math.exp(value); shown = `e^(${display})`; } }
         else if (action === "pow10") { if (secondMode) { out = Math.log10(value); shown = `log₁₀(${display})`; } else { out = 10 ** value; shown = `10^(${display})`; } }
         else if (action === "reciprocal") { out = 1 / value; shown = `1/(${display})`; }
@@ -471,7 +499,7 @@ function applyScience(action) {
         else if (action === "ln") { out = Math.log(value); shown = `ln(${display})`; }
         else if (action === "log10") { out = Math.log10(value); shown = `log₁₀(${display})`; }
         else if (action === "log2") { out = Math.log2(value); shown = `log₂(${display})`; }
-        else if (action === "factorial") { out = factorial(value); shown = `${display}!`; }
+        else if (action === "factorial") { out = factorial(value); shown = `${base}!`; }
         else if (action === "sin") { if (secondMode) { out = fromRad(Math.asin(value)); shown = `sin⁻¹(${display})`; } else { out = Math.sin(toRad(value)); shown = `sin(${display}${angleMode === "deg" ? "°" : ""})`; } }
         else if (action === "cos") { if (secondMode) { out = fromRad(Math.acos(value)); shown = `cos⁻¹(${display})`; } else { out = Math.cos(toRad(value)); shown = `cos(${display}${angleMode === "deg" ? "°" : ""})`; } }
         else if (action === "tan") { if (secondMode) { out = fromRad(Math.atan(value)); shown = `tan⁻¹(${display})`; } else { out = Math.tan(toRad(value)); shown = `tan(${display}${angleMode === "deg" ? "°" : ""})`; } }
@@ -480,7 +508,7 @@ function applyScience(action) {
         else if (action === "tanh") { out = Math.tanh(value); shown = `tanh(${display})`; }
         else return;
         if (!Number.isFinite(out)) throw new Error("当前输入无法计算");
-        replaceScience(shown, out, index);
+        replaceScience(shown, out, index, end);
     } catch (e) { errorEl.textContent = e.message; }
 }
 
@@ -581,8 +609,7 @@ function setScience(open) {
     sciencePanel.classList.toggle("open", open);
     recentView.style.display = open ? "none" : "flex";
     sciencePanel.setAttribute("aria-hidden", String(!open));
-    document.getElementById("scienceMenuLabel").textContent = open ? "基础计算器" : "科学计算器";
-    document.getElementById("openFunctionMenu").classList.toggle("science-active",open);
+    document.getElementById("scienceToggle").classList.toggle("science-active",open);
 }
 
 
@@ -600,7 +627,7 @@ document.querySelectorAll("[data-action]").forEach(b => b.addEventListener("clic
     else if (action === "negate") toggleNegate();
     else if (action === "percent") insertValue("%");
     else if (action === "backspace") backspace();
-    else if (action === "science") { functionMenu.close(); setScience(!sciencePanel.classList.contains("open")); }
+    else if (action === "science") setScience(!sciencePanel.classList.contains("open"));
     else if (action === "copy") { try { await navigator.clipboard.writeText(resultEl.textContent); showTransient("已复制结果"); } catch { showTransient("当前环境无法复制"); } }
     else if (action === "equals") await commitCalculation();
 }));
@@ -617,7 +644,7 @@ document.addEventListener("keydown", async e => {
     if (calculatorPage.hidden || e.metaKey || e.ctrlKey || e.altKey || historyDialog.open || confirmDialog.open || document.getElementById("functionMenu").open || document.getElementById("extraDialog").open || ["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
     if (/^[0-9.]$/.test(e.key)) { e.preventDefault(); insertValue(e.key); }
     else if (["+","-","*","/","^"] .includes(e.key)) { e.preventDefault(); insertValue(e.key); }
-    else if (e.key === "%") { e.preventDefault(); insertValue("%"); }
+    else if (["%","(",")"].includes(e.key)) { e.preventDefault(); insertValue(e.key); }
     else if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); backspace(); }
     else if (e.key === "Enter" || e.key === "=") { e.preventDefault(); await commitCalculation(); }
 });
@@ -736,14 +763,16 @@ document.getElementById("extraCopy").onclick=async()=>{const r=calcExtra();if(!r
 const appFrame=document.querySelector(".app-shell");
 function syncAppHeight(){
     if(window.matchMedia("(max-width:767px)").matches){
-        const h=appFrame.getBoundingClientRect().height;
+        const h=Math.round(window.innerHeight);
         if(h>0)document.documentElement.style.setProperty("--measured-app-height",h+"px");
+        document.documentElement.classList.toggle("standalone-app",!!navigator.standalone||matchMedia("(display-mode: standalone)").matches);
     }else document.documentElement.style.removeProperty("--measured-app-height");
 }
 syncAppHeight();
 if("ResizeObserver" in window)new ResizeObserver(syncAppHeight).observe(appFrame);
 window.addEventListener("resize",syncAppHeight,{passive:true});
 window.addEventListener("pageshow",syncAppHeight);
+window.visualViewport?.addEventListener("resize",syncAppHeight,{passive:true});
 
 /* Single entry point for calculator modes and all tools. */
 const functionMenu=document.getElementById("functionMenu");
@@ -763,6 +792,5 @@ function showFunctionMenu(){
 functionTrigger.addEventListener("click",()=>{if(functionMenu.open)functionMenu.close();else showFunctionMenu();});
 functionMenu.addEventListener("close",()=>functionTrigger.setAttribute("aria-expanded","false"));
 
-document.getElementById("quickClearHistory").addEventListener("click",e=>{e.stopPropagation();if(!overlayStack.length)confirmDialog.showModal();});
 document.querySelectorAll("[data-menu-extra]").forEach(b=>b.addEventListener("click",()=>{functionMenu.close();openExtra(b.dataset.menuExtra);}));
 document.getElementById("checkUpdateBtn").addEventListener("click",async()=>{functionMenu.close();try{const r=await navigator.serviceWorker?.getRegistration();if(r)await r.update();}catch{}location.reload();});
