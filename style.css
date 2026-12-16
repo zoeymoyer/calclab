@@ -492,3 +492,18 @@ button{touch-action:manipulation;} .key,.science-grid button{user-select:none;-w
 [data-overlay] button:active,.key:active,.science-grid button:active,.tool-keyboard-grid button:active{scale:.96;filter:brightness(1.15);}
 [data-overlay] button:disabled:active{scale:1;filter:none;}
 @media(prefers-reduced-motion:reduce){[data-overlay] button,.key,.science-grid button,.tool-keyboard-grid button{transition:none;}}
+
+/* V0.9.9: softer motion and shared moving menu selection. */
+#sheetMoreDismiss{position:absolute;inset:0;z-index:4;background:transparent;touch-action:manipulation;}
+#sheetMoreDismiss[hidden]{display:none!important;}
+#extraMore{position:relative;z-index:6;}
+#sheetMoreMenu{z-index:5;}
+.menu-selection-host{position:relative;isolation:isolate;}
+#sheetMoreMenu.menu-selection-host{position:absolute;}
+.menu-selection-glass{position:absolute;top:0;left:0;z-index:-1;pointer-events:none;opacity:0;border-radius:11px;background:linear-gradient(145deg,rgba(255,255,255,.18),rgba(255,255,255,.08));box-shadow:inset 0 1px 0 #ffffff13,0 3px 12px #0002;transition:transform 210ms cubic-bezier(.22,.75,.25,1),width 210ms ease,height 210ms ease,opacity 130ms ease;}
+.menu-selection-glass.visible{opacity:1;}
+#functionMenu .function-items>button:active,#functionMenu .menu-shortcut:active,.sheet-more-menu button:active{background:transparent;}
+[data-overlay] button,.key,.science-grid button,.tool-keyboard-grid button{transition:scale 260ms cubic-bezier(.22,.72,.25,1),filter 180ms ease,background-color 180ms ease;}
+[data-overlay] button:active,.key:active,.science-grid button:active,.tool-keyboard-grid button:active{scale:.98;filter:brightness(1.08);}
+.unit-sheet .sheet-body{touch-action:pan-y;overflow-x:hidden;}
+@media(prefers-reduced-motion:reduce){.menu-selection-glass,[data-overlay] button,.key,.science-grid button,.tool-keyboard-grid button{transition:none;}}

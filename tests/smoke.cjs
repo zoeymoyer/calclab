@@ -65,7 +65,7 @@ async function test(engine, name) {
       assert.equal(await menu.locator(".function-menu-top > button").count(),2);
       assert.ok(await menu.locator('[data-menu-extra="custom"]').isVisible());
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
-      assert.match(await page.locator(".settings-version").innerText(),/V0.9.8/);
+      assert.match(await page.locator(".settings-version").innerText(),/V0.9.9/);
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.locator("#overlayShade").isVisible()));
       const order=await page.locator(".keypad button").evaluateAll(bs=>[bs[4].id,bs[9].id,bs[14].id,bs[19].dataset.action]);
       assert.deepEqual(order,["openHistoryBtn","scienceToggle","openFunctionMenu","equals"]);
@@ -96,24 +96,43 @@ async function test(engine, name) {
       assert.ok(await page.locator("#extraDialog").isVisible());
       assert.equal(await page.locator("#extraTitle").innerText(),"自定义公式");
       await page.locator(".sheet-handle").click();
+      await functionButton.click();await page.locator('[data-menu-extra="discountReverse"]').click();
+      const discount=await page.evaluate(()=>extraConfig.discountReverse.calc([80,100]));
+      assert.equal(discount[0][1],"8 折");assert.equal(discount[1][1],"80.00%");assert.equal(discount[2][1],"20.00%");
+      assert.equal(await page.evaluate(()=>extraConfig.discountReverse.calc([0,100])[0][1]),"0 折");
+      assert.ok(await page.evaluate(()=>{try{extraConfig.discountReverse.calc([10,0]);return false;}catch{return true;}}));
+      for(const [i,value] of [[0,"80"],[1,"100"]]){await page.locator('#extraFields [data-field="'+i+'"]').click();for(const k of value)await page.locator('[data-tool-key="'+k+'"]').click();await page.locator('[data-tool-key="完成"]').click();}
+      assert.match(await page.locator("#extraResult").innerText(),/8 折/);
+      await page.locator(".sheet-handle").click();
       assert.equal(await page.locator("#extraClose").count(),0,"old back button remains");
       await functionButton.click();await page.locator('[data-menu-extra="unit"]').click();
       assert.ok(await page.locator("#unitTabs").isVisible());
       assert.equal(await page.locator('[data-unit-kind]').count(),7);
       assert.equal(await page.locator('[data-unit="m"]').innerText(),"1,000");
+      assert.ok(!(await page.locator("#toolKeyboard").isVisible()),"converter should open without keyboard");
+      await page.locator('[data-unit="km"]').click();
       assert.ok(await page.locator("#toolKeyboard").isVisible());
       await page.locator('[data-tool-key="2"]').click();
       assert.equal(await page.locator('[data-unit="m"]').innerText(),"2,000");
+      if(mobile){
+        const swipe=async(dx)=>page.evaluate(dx=>{const sc=unitSwipeArea,send=(type,x)=>{const e=new Event(type,{bubbles:true,cancelable:true});Object.defineProperty(e,"touches",{value:type==="touchend"?[]:[{clientX:x,clientY:160}]});sc.dispatchEvent(e);};send("touchstart",180);send("touchmove",180+dx);send("touchend",180+dx);return unitKind;},dx);
+        assert.equal(await swipe(-90),"area");assert.ok(!(await page.locator("#toolKeyboard").isVisible()));
+        assert.equal(await swipe(90),"length");assert.equal(await page.locator('[data-unit="m"]').innerText(),"2,000");
+        // The synthetic swipe is not a user click; use programmatic activation to bypass ghost-click guard.
+        await page.evaluate(()=>{unitSwipeBlockUntil=0;});
+      }
       await page.locator('[data-unit="cm"]').click();
       await page.locator('[data-tool-key="5"]').click();
       assert.equal(await page.locator('[data-unit="m"]').innerText(),"0.05");
       await page.locator('[data-unit-kind="temperature"]').click();
+      assert.ok(!(await page.locator("#toolKeyboard").isVisible()),"category switch should hide keyboard");
       await page.locator('[data-unit="c"]').click();
       for(const k of ["3","0"])await page.locator('[data-tool-key="'+k+'"]').click();
       assert.equal(await page.locator('[data-unit="f"]').innerText(),"86");
       assert.equal(await page.locator('[data-unit="k"]').innerText(),"303.15");
       await page.locator("#extraMore").click();assert.ok(await page.locator("#sheetMoreMenu").isVisible());
-      await page.locator("#extraMore").click();
+      await press("#sheetMoreDismiss");assert.ok(!(await page.locator("#sheetMoreMenu").isVisible()));assert.ok(await page.locator("#extraDialog").isVisible());
+      await page.locator("#extraMore").click();await page.locator("#extraMore").click();
       await page.locator(".sheet-handle").click();
       assert.ok(!(await page.locator("#overlayShade").isVisible()));
       if(width===390){
@@ -228,6 +247,9 @@ async function test(engine, name) {
         assert.ok(rubber.offset>10&&rubber.reset===0,"menu edge rubber-band missing");
         const spring=await page.evaluate(()=>({start:springProgress(0),end:springProgress(1),overshoot:springFrames({y:100},{y:0}).some(f=>parseFloat(f.translate.split(" ")[1])<0),areas:elasticAreas.length}));
         assert.deepEqual(spring,{start:0,end:1,overshoot:true,areas:4});
+        assert.ok(await page.evaluate(()=>Math.max(...Array.from({length:101},(_,i)=>springProgress(i/100)))<1.025),"spring overshoot too strong");
+        const target=await page.locator('[data-menu-extra="metric"]').boundingBox();await page.mouse.move(target.x+target.width/2,target.y+target.height/2);
+        assert.ok(await page.locator("#functionMenu .menu-selection-glass").evaluate(e=>e.classList.contains("visible")),"hover highlight missing");
         // Reopening during the exit animation must cancel the old hide callback.
         await page.evaluate(()=>{functionMenu.close();showFunctionMenu();});
         await page.waitForFunction(()=>!overlayMotion.has(functionMenu));
