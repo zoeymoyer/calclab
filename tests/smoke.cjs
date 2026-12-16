@@ -8,6 +8,7 @@ async function test(engine, name) {
       const mobile = width < 768;
       const context = await browser.newContext({viewport:{width,height}, ...(mobile ? {hasTouch:true,isMobile:true,deviceScaleFactor:2} : {})});
       const page = await context.newPage();
+      if(mobile)await page.addInitScript(()=>{Object.defineProperty(navigator,"standalone",{value:true,configurable:true});});
       const errors=[];
       page.on("pageerror",e=>errors.push(e.message));
       await page.goto(url);
@@ -24,10 +25,16 @@ async function test(engine, name) {
         const g=await page.evaluate(()=>{
           const b=s=>document.querySelector(s).getBoundingClientRect();
           const top=b(".top-zone"),key=b('[data-insert="7"]'),keypad=b(".keypad"),frame=b(".app-shell"),display=b(".display-panel");
-          return {top:top.top,keyW:key.width,keyH:key.height,keyBottom:keypad.bottom,frameBottom:frame.bottom,displayBottom:display.bottom,keyTop:keypad.top};
+          return {top:top.top,keyW:key.width,keyH:key.height,keyBottom:keypad.bottom,frameBottom:frame.bottom,displayBottom:display.bottom,keyTop:keypad.top,viewport:innerHeight,screenHeight:screen.height};
         });
         assert.ok(g.top>=58,"content under status bar");
         assert.ok(Math.abs(g.frameBottom-g.keyBottom-8)<=2,"keypad not anchored to bottom safe area");
+        assert.ok(Math.abs(g.viewport-g.keyBottom-8)<=2,"keypad not anchored to viewport");
+        assert.ok(await page.evaluate(()=>document.documentElement.classList.contains("standalone-app")));
+        const recovered=await page.evaluate(()=>resolveAppHeight({inner:780,client:780,visual:780,large:780,screenHeight:844,screenWidth:390,width:390,standalone:true,portrait:true}));
+        assert.equal(recovered,844,"short standalone viewport not recovered");
+        const safari=await page.evaluate(()=>resolveAppHeight({inner:780,client:780,visual:780,large:844,screenHeight:844,screenWidth:390,width:390,standalone:false,portrait:true}));
+        assert.equal(safari,780,"browser tab should not extend behind browser controls");
         assert.ok(Math.abs(g.keyW-g.keyH)<=2,"numeric key not round");
         assert.ok(Math.abs(g.keyTop-g.displayBottom)<=2,"gap above keypad");
       }

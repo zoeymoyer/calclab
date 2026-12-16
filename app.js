@@ -761,25 +761,46 @@ document.getElementById("extraCopy").onclick=async()=>{const r=calcExtra();if(!r
 
 /* Measure the real standalone layout viewport; safe-area padding is handled by CSS. */
 const appFrame=document.querySelector(".app-shell");
+function resolveAppHeight({inner,client,visual,large,screenHeight,screenWidth,width,standalone,portrait}){
+    const base=Math.max(inner||0,client||0,visual||0);
+    if(!standalone||!portrait||Math.abs(screenWidth-width)>4)return Math.round(inner||client||visual||large||0);
+    // Installed portrait iOS web apps have no Safari address bar. Screen and large
+    // viewport are independent checks for a temporarily shortened layout viewport.
+    const candidates=[base,large,screenHeight].filter(n=>Number.isFinite(n)&&n>=base&&n-base<=120);
+    return Math.round(Math.max(base,...candidates));
+}
+const viewportProbe=document.createElement("div");
+viewportProbe.setAttribute("aria-hidden","true");
+viewportProbe.style.cssText="position:fixed;top:0;left:0;width:0;height:100lvh;visibility:hidden;pointer-events:none;";
+document.body.append(viewportProbe);
+function viewportMeasurements(){
+    const standalone=!!navigator.standalone||matchMedia("(display-mode: standalone)").matches;
+    return {inner:window.innerHeight,client:document.documentElement.clientHeight,visual:window.visualViewport?.height||0,large:viewportProbe.getBoundingClientRect().height,screenHeight:screen.height,screenWidth:screen.width,width:innerWidth,standalone,portrait:matchMedia("(orientation: portrait)").matches};
+}
 function syncAppHeight(){
-    if(window.matchMedia("(max-width:767px)").matches){
-        const h=Math.round(window.innerHeight);
-        if(h>0)document.documentElement.style.setProperty("--measured-app-height",h+"px");
-        document.documentElement.classList.toggle("standalone-app",!!navigator.standalone||matchMedia("(display-mode: standalone)").matches);
-    }else document.documentElement.style.removeProperty("--measured-app-height");
+    const root=document.documentElement;
+    if(matchMedia("(max-width:767px)").matches){
+        const m=viewportMeasurements();
+        root.classList.toggle("standalone-app",m.standalone);
+        // Do not move the main calculator underneath a native tool input keyboard.
+        if(m.visual&&m.inner-m.visual>120&&root.style.getPropertyValue("--measured-app-height"))return;
+        const h=resolveAppHeight(m);
+        if(h>0)root.style.setProperty("--measured-app-height",h+"px");
+    }else{root.style.removeProperty("--measured-app-height");root.classList.remove("standalone-app");}
 }
 syncAppHeight();
-if("ResizeObserver" in window)new ResizeObserver(syncAppHeight).observe(appFrame);
 window.addEventListener("resize",syncAppHeight,{passive:true});
+window.addEventListener("orientationchange",()=>requestAnimationFrame(syncAppHeight),{passive:true});
 window.addEventListener("pageshow",syncAppHeight);
 window.visualViewport?.addEventListener("resize",syncAppHeight,{passive:true});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncAppHeight();});
 
 /* Single entry point for calculator modes and all tools. */
 const functionMenu=document.getElementById("functionMenu");
 const functionTrigger=document.getElementById("openFunctionMenu");
 function showFunctionMenu(){
     const r=functionTrigger.getBoundingClientRect();
-    const w=window.innerWidth,h=window.innerHeight;
+    const w=window.innerWidth,h=appFrame.getBoundingClientRect().bottom;
     const safeTop=parseFloat(getComputedStyle(document.querySelector(".mobile-calculator")).paddingTop)||0;
     const bottom=Math.max(8,h-r.top+6);
     const available=Math.max(145,r.top-safeTop-12);
@@ -794,3 +815,10 @@ functionMenu.addEventListener("close",()=>functionTrigger.setAttribute("aria-exp
 
 document.querySelectorAll("[data-menu-extra]").forEach(b=>b.addEventListener("click",()=>{functionMenu.close();openExtra(b.dataset.menuExtra);}));
 document.getElementById("checkUpdateBtn").addEventListener("click",async()=>{functionMenu.close();try{const r=await navigator.serviceWorker?.getRegistration();if(r)await r.update();}catch{}location.reload();});
+
+document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
+    const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
+    const info="V0.9.3 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | large "+Math.round(m.large)+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom);
+    document.getElementById("layoutInfoText").textContent=info;
+    try{await navigator.clipboard.writeText(info);}catch{}
+});
