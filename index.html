@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#000000">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="CalcLab">
+    <title>CalcLab V0.7.0</title>
+    
+    
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="apple-touch-icon" href="./icons/icon-192.png">
+    <link rel="stylesheet" href="./style.css?v=0.7.0">
+</head>
+<body>
+    <div class="desktop-version">V0.7.0</div>
+    <main class="app-shell">
+        <section id="calculatorPage" class="calculator-page">
+            <div class="mobile-calculator">
+                <section id="topZone" class="top-zone">
+                    <div id="recentView" class="recent-view">
+                        <div class="top-head">
+                            <span>最近计算</span>
+                            <button id="openHistoryBtn" class="link-button" type="button">全部 ›</button>
+                        </div>
+                        <div id="recentHistory" class="recent-list"></div>
+                    </div>
+
+                    <div id="sciencePanel" class="science-panel" aria-hidden="true">
+                        <div class="science-grid">
+                            <button type="button" data-sci="second" id="secondBtn" data-primary="2ⁿᵈ" data-secondary="1ˢᵗ">2ⁿᵈ</button>
+                            <button type="button" data-sci="sin" data-primary="sin" data-secondary="sin⁻¹">sin</button>
+                            <button type="button" data-sci="cos" data-primary="cos" data-secondary="cos⁻¹">cos</button>
+                            <button type="button" data-sci="tan" data-primary="tan" data-secondary="tan⁻¹">tan</button>
+                            <button type="button" data-sci="log-y">logᵧ</button>
+                            <button type="button" data-sci="log2">log₂</button>
+
+                            <button type="button" data-sci="toggle-angle" id="angleBtn">Deg</button>
+                            <button type="button" data-sci="sinh">sinh</button>
+                            <button type="button" data-sci="cosh">cosh</button>
+                            <button type="button" data-sci="tanh">tanh</button>
+                            <button type="button" data-sci="ln">ln</button>
+                            <button type="button" data-sci="log10">log₁₀</button>
+
+                            <button type="button" data-sci="factorial">!</button>
+                            <button type="button" data-sci="sqrt">²√</button>
+                            <button type="button" data-sci="cbrt">³√</button>
+                            <button type="button" data-sci="nth-root">ʸ√</button>
+                            <button type="button" data-sci="insert-e">e</button>
+                            <button type="button" data-sci="insert-pi">π</button>
+
+                            <button type="button" data-sci="rand">Rand</button>
+                            <button type="button" data-sci="pow2" data-primary="x²" data-secondary="√x">x²</button>
+                            <button type="button" data-sci="pow3" data-primary="x³" data-secondary="∛x">x³</button>
+                            <button type="button" data-sci="power" data-primary="xʸ" data-secondary="ʸ√">xʸ</button>
+                            <button type="button" data-sci="insert-left-bracket">(</button>
+                            <button type="button" data-sci="insert-right-bracket">)</button>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="display-panel">
+                    <div class="expression-wrap">
+                        <div id="expression" class="expression" tabindex="0" aria-label="计算表达式"></div>
+                    </div>
+                    <button id="liveResult" class="live-result" type="button" aria-live="polite" title="点击复制结果">0</button>
+                    <div id="errorText" class="error-text" role="status"></div>
+                </section>
+
+                <section class="keypad" aria-label="计算键盘">
+                    <button class="key function-key" type="button" data-action="clear">AC</button>
+                    <button class="key function-key" type="button" data-action="negate">+/−</button>
+                    <button class="key function-key" type="button" data-action="percent">%</button>
+                    <button class="key function-key icon-key" type="button" data-action="backspace" aria-label="删除一位">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5H9l-6 7 6 7h12c.55 0 1-.45 1-1V6c0-.55-.45-1-1-1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m10 9 5 6M15 9l-5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                    </button>
+                    <button class="key function-key" type="button" data-action="science" aria-label="科学计算" aria-pressed="false">ƒx</button>
+
+                    <button class="key number-key" type="button" data-insert="7">7</button>
+                    <button class="key number-key" type="button" data-insert="8">8</button>
+                    <button class="key number-key" type="button" data-insert="9">9</button>
+                    <button class="key operator-key" type="button" data-insert="÷">÷</button>
+                    <button class="key dark-key" type="button" data-insert="(">(</button>
+
+                    <button class="key number-key" type="button" data-insert="4">4</button>
+                    <button class="key number-key" type="button" data-insert="5">5</button>
+                    <button class="key number-key" type="button" data-insert="6">6</button>
+                    <button class="key operator-key" type="button" data-insert="×">×</button>
+                    <button class="key dark-key" type="button" data-insert=")">)</button>
+
+                    <button class="key number-key" type="button" data-insert="1">1</button>
+                    <button class="key number-key" type="button" data-insert="2">2</button>
+                    <button class="key number-key" type="button" data-insert="3">3</button>
+                    <button class="key operator-key" type="button" data-insert="−">−</button>
+                    <button class="key operator-key equals-key" type="button" data-action="equals">=</button>
+
+                    <button class="key number-key zero-key" type="button" data-insert="0">0</button>
+                    <button class="key number-key" type="button" data-insert=".">.</button>
+                    <button class="key operator-key" type="button" data-insert="+">+</button>
+                </section>
+
+                <nav class="bottom-nav">
+                    <button type="button" class="nav-item active" data-page="calculator">计算器</button>
+                    <button type="button" class="nav-item" data-page="tools">工具</button>
+                    <button type="button" class="nav-item" data-page="custom">自定义</button>
+                </nav>
+            </div>
+
+            <aside class="desktop-history">
+                <div class="desktop-history-head">
+                    <strong>计算历史</strong>
+                    <button id="openHistoryDesktopBtn" class="link-button" type="button">全部 ›</button>
+                </div>
+                <div id="desktopHistoryList" class="desktop-history-list"></div>
+            </aside>
+        </section>
+
+        <section id="toolsPage" class="secondary-page" hidden>
+            <div class="page-head">
+                <div><span class="eyebrow">工具</span><h1>计算工具</h1></div>
+                <button class="back-to-calc" type="button">返回计算器</button>
+            </div>
+            <div class="tool-tabs">
+                <button class="tool-tab active" data-tool-category="metric">指标</button>
+                <button class="tool-tab" data-tool-category="date">日期</button>
+                <button class="tool-tab" data-tool-category="finance">金融</button>
+                <button class="tool-tab" data-tool-category="convert">换算</button>
+            </div>
+
+            <div data-tool-panel="metric" class="tool-panel">
+                <div class="tool-grid">
+                    <button id="openMetricCompare" class="tool-card available"><b>同比 / 环比</b><span>绝对变化 · 相对变化 · % · pp</span></button>
+                    <button class="tool-card available" data-open-extra="gap"><b>完成率 / 缺口率</b><span>实际 vs 目标</span></button>
+                    <button class="tool-card available" data-open-extra="share"><b>占比 / 转化率</b><span>部分 ÷ 整体</span></button>
+                </div>
+                <section id="metricCompareCard" class="metric-card" hidden>
+                    <div class="metric-card-head"><div><span class="eyebrow">指标对比</span><h2 id="metricTitle">环比计算</h2></div><button id="closeMetricCompare" type="button">×</button></div>
+                    <div class="segmented"><button class="segment active" data-compare-mode="mom">环比</button><button class="segment" data-compare-mode="yoy">同比</button><button class="segment" data-compare-mode="normal">普通对比</button></div>
+                    <div class="metric-form-grid"><label><span id="currentLabel">本期</span><input id="metricCurrent" inputmode="decimal" value="52.3"></label><label><span id="previousLabel">上期</span><input id="metricPrevious" inputmode="decimal" value="55.9"></label></div>
+                    <label class="wide-field"><span>指标类型</span><select id="metricUnitType"><option value="percent">百分比 %</option><option value="number">普通数值</option><option value="currency">金额 ¥</option></select></label>
+                    <div class="metric-results"><div><span>绝对变化</span><strong id="metricAbs">-3.60pp</strong></div><div><span>相对变化</span><strong id="metricRel">-6.44%</strong></div><div class="summary-row"><span>描述</span><strong id="metricSummary">环比下降 3.60pp，相对下降 6.44%</strong></div></div>
+                    <div class="metric-actions"><button id="saveMetricHistory" class="primary-action">保存到历史</button><button id="copyMetricSummary" class="secondary-action">复制结果</button></div>
+                </section>
+            </div>
+
+            <div data-tool-panel="date" class="tool-panel" hidden><div class="tool-grid"><button class="tool-card available" data-open-extra="dateadd"><b>日期 ± N 天</b><span>某日加减天数</span></button><button class="tool-card available" data-open-extra="datediff"><b>日期间隔 / 距今</b><span>过去多少天 · 还有多少天</span></button><button class="tool-card available" data-open-extra="year"><b>年度进度</b><span>今年第几天 · 剩余天数</span></button><button class="tool-card"><b>年龄 / 生日</b><span>周岁 · 生肖 · 下次生日</span><em>规划中</em></button></div></div>
+            <div data-tool-panel="finance" class="tool-panel" hidden><div class="tool-grid"><button class="tool-card"><b>贷款计算</b><span>月供 · 总利息 · 总还款</span><em>下一步</em></button><button class="tool-card"><b>反推利率</b><span>本金 + 月供 + 期限</span><em>规划中</em></button><button class="tool-card"><b>实际年化</b><span>EAR · IRR · 真实成本</span><em>规划中</em></button></div></div>
+            <div data-tool-panel="convert" class="tool-panel" hidden><div class="tool-grid"><button class="tool-card"><b>单位换算</b><span>长度 · 面积 · 重量 · 温度</span><em>规划中</em></button><button class="tool-card"><b>汇率换算</b><span>多币种 · 汇率缓存</span><em>规划中</em></button><button class="tool-card"><b>折扣计算</b><span>折后价 · 反推折扣</span><em>规划中</em></button><button class="tool-card"><b>人民币大写</b><span>数字 → 中文金额</span><em>规划中</em></button></div></div>
+        </section>
+
+        <section id="customPage" class="secondary-page" hidden>
+            <div class="page-head"><div><span class="eyebrow">自定义</span><h1>我的公式</h1></div><button class="back-to-calc" type="button">返回计算器</button></div>
+            <div class="tool-grid"><button class="tool-card available" data-open-extra="gap"><b>缺口率</b><span>(目标 − 实际) / 目标</span></button><button class="tool-card available" data-open-extra="share"><b>转化 QC</b><span>Q_CR / C_CR</span></button><button class="tool-card"><b>＋ 新建公式</b><span>变量 · 单位 · 多输出</span><em>规划中</em></button></div>
+        </section>
+    </main>
+
+    <dialog id="extraDialog" class="history-dialog"><div class="dialog-card"><div class="dialog-head"><div><h2 id="extraTitle"></h2><p id="extraHint"></p></div><button id="extraClose" type="button" aria-label="关闭">×</button></div><div id="extraFields"></div><div id="extraResult" class="metric-results" aria-live="polite"></div><div class="metric-actions"><button id="extraSave" class="primary-action">保存到历史</button><button id="extraCopy" class="secondary-action">复制结果</button></div><p id="extraStatus" role="status"></p></div></dialog>
+    <dialog id="historyDialog" class="history-dialog">
+        <div class="dialog-card">
+            <div class="dialog-head"><div><h2>计算历史</h2><p id="storageInfo">本地保存 · 自动保留最近 1000 条</p></div><button id="closeHistoryBtn" type="button" aria-label="关闭">×</button></div>
+            <div class="history-actions"><button id="clearHistoryBtn" type="button">清空历史记录</button></div>
+            <div id="fullHistory" class="full-history"></div>
+        </div>
+    </dialog>
+
+    <dialog id="confirmDialog" class="confirm-dialog">
+        <div class="confirm-card"><h2>清空全部历史？</h2><p>只删除本设备中的 CalcLab 历史记录，此操作不可撤销。</p><div><button id="cancelClearBtn" type="button">取消</button><button id="confirmClearBtn" class="danger" type="button">确认清空</button></div></div>
+    </dialog>
+
+    <script src="./app.js?v=0.7.0"></script>
+</body>
+</html>

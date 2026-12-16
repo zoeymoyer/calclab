@@ -1,0 +1,51 @@
+name: Test and deploy CalcLab
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: calclab-pages
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check JavaScript syntax
+        run: |
+          node --check app.js
+          node --check sw.js
+      - name: Install browser test dependencies
+        run: |
+          npm install --no-save playwright@1.56.1
+          npx playwright install --with-deps chromium webkit
+      - name: Stage static site and run regression tests
+        run: |
+          mkdir -p .preview/calclab
+          cp index.html style.css app.js manifest.webmanifest sw.js .preview/calclab/
+          cp -r icons .preview/calclab/
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory .preview > /tmp/calclab-server.log 2>&1 &
+          node tests/smoke.cjs
+      - name: Upload verified site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .preview/calclab
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
