@@ -736,11 +736,11 @@ function localDateTime(d,t="00:00"){const [y,m,day]=d.split("-").map(Number),[h,
 function annualDate(d,year){const m=+d.slice(5,7),day=+d.slice(8,10);return year+"-"+String(m).padStart(2,"0")+"-"+String(Math.min(day,new Date(year,m,0).getDate())).padStart(2,"0");}
 const holidayStarts=[["2027-01-01","元旦"],["2027-02-05","春节假期"],["2027-04-03","清明节假期"],["2027-05-01","劳动节假期"],["2027-06-09","端午节"],["2027-09-15","中秋节"],["2027-10-01","国庆节假期"]];
 function countdownTarget(values,now=new Date()){
-    const [kind,name,date,time]=values,today=todayFor(now),clock=time||"18:00";
+    const [kind,name,date,time,holidayChoice="nearest"]=values,today=todayFor(now),clock=time||"18:00";
     let target,label=name.trim();
     if(kind==="weekend"){target=localDateTime(today);const add=(6-target.getDay()+7)%7;target.setDate(target.getDate()+add);if(target<now&&target.getDay()!==now.getDay())target.setDate(target.getDate()+7);label=label||"周末";}
     else if(kind==="offwork"){target=localDateTime(today,clock);while(target<=now||[0,6].includes(target.getDay())){target.setDate(target.getDate()+1);}label=label||"下班";}
-    else if(kind==="holiday"){const next=holidayStarts.find(x=>localDateTime(x[0])>=localDateTime(today));if(!next)throw Error("2027 年假期数据已用完，请选择自定义日期");target=localDateTime(next[0]);label=label||next[1];}
+    else if(kind==="holiday"){const next=holidayChoice==="nearest"?holidayStarts.find(x=>x[0]>=today):holidayStarts.find(x=>x[0]===holidayChoice);if(!next)throw Error("暂无下一次已公布的假期，请选择指定假期或自定义日期");target=localDateTime(next[0]);label=label||next[1];}
     else if(kind==="birthday"||kind==="anniversary"){let d=annualDate(date,now.getFullYear());if(d<today)d=annualDate(date,now.getFullYear()+1);target=localDateTime(d);label=label||(kind==="birthday"?"生日":"纪念日");}
     else{target=localDateTime(date,clock);label=label||"自定义事件";}
     if(!Number.isFinite(+target))throw Error("请选择有效日期和时间");
@@ -755,7 +755,10 @@ function lifeData(birth,expected,now=todayISO()){
     const elapsed=days(now)-days(birth);if(!Number.isFinite(elapsed)||elapsed<0||!Number.isInteger(expected)||expected<1||expected>150)throw Error("出生日期不能晚于今天，参考年龄为 1–150 岁");
     const year=+now.slice(0,4),by=+birth.slice(0,4);let age=year-by-(now<annualDate(birth,year)?1:0);
     const target=annualDate(birth,by+expected),total=days(target)-days(birth),ratio=elapsed/total;
-    return {age,elapsed,target,ratio,remaining:Math.max(0,days(target)-days(now))};
+    const anniversary=annualDate(birth,year),nextBirthday=anniversary<now?annualDate(birth,year+1):anniversary;
+    const prevBirthday=annualDate(birth,+nextBirthday.slice(0,4)-1);
+    const birthdayDays=days(nextBirthday)-days(now),birthdayRatio=(days(now)-days(prevBirthday))/(days(nextBirthday)-days(prevBirthday));
+    return {age,elapsed,target,ratio,remaining:Math.max(0,days(target)-days(now)),nextBirthday,birthdayDays,birthdayRatio};
 }
 function rmbUpper(raw){
     const str=String(raw).trim();if(!/^\d{1,12}(?:\.\d{0,2})?$/.test(str))throw Error("请输入非负金额，整数最多12位，小数最多2位");
@@ -803,8 +806,8 @@ const extraConfig={
  reverse:{title:"反推贷款利率",hint:"等额本息、固定月供、无额外费用；实际到账本金用于反推现金流利率。",fields:[number("实际到账本金","元"),number("贷款期限","月"),number("每月还款","元")],calc:([p,n,m])=>{if(!(p>0&&m>0&&Number.isInteger(n)&&n>0&&n<=1200))throw Error("请检查本金、月供和期限");if(m*n<p-1e-7)throw Error("总还款小于本金，无法反推非负利率");let lo=0,hi=1;const payment=r=>r===0?p/n:p*r/(-Math.expm1(-n*Math.log1p(r)));while(payment(hi)<m&&hi<1e6)hi*=2;if(payment(hi)<m)throw Error("利率超出计算范围");for(let i=0;i<100;i++){const mid=(lo+hi)/2;if(payment(mid)>m)hi=mid;else lo=mid;}const r=(lo+hi)/2;return [["月利率",pct(r*100)],["名义年利率",pct(r*1200)],["有效年化",pct(Math.expm1(12*Math.log1p(r))*100)],["总利息",money(m*n-p)],["总计还款",money(m*n)]];}},
  discount:{title:"折扣计算器",hint:"输入原价与折扣百分比，例如 80% 即 8 折。",fields:[number("原价","元"),number("折扣","%","80")],calc:([p,d])=>{if(p<0||d<0||d>100)throw Error("原价不能为负，折扣应在 0–100%");return [["折后价",money(p*d/100)],["优惠金额",money(p*(1-d/100))],["折数",formatNumber(d/10)+" 折"]];}},
  discountReverse:{title:"反推折扣",hint:"折扣 = 支付价 ÷ 原价；优惠率 = 1 − 折扣。",fields:[number("支付价","元"),number("原价","元")],calc:([paid,original])=>{if(original<=0||paid<0||paid>original)throw Error("原价须大于 0，支付价须在 0 至原价之间");const r=paid/original;return [["折数",formatNumber(r*10)+" 折"],["折扣比例",pct(r*100)],["优惠率",pct((1-r)*100)],["优惠金额",money(original-paid)]];}},
- countdown:{title:"倒计时 / 纪念日",hint:"按设备当地时间；周末指周六零点，下班默认工作日 18:00（不考虑调休）；节假日使用中国大陆 2027 年官方假期起始日。生日与纪念日按公历每年重复。",fields:[choice("事件类型",[["weekend","周末"],["offwork","下班"],["holiday","下个节假日"],["birthday","生日"],["anniversary","纪念日"],["custom","自定义"]]),{label:"名称（选填）",type:"text",value:"",optional:true},date("日期"),{label:"时间",type:"time",value:"18:00"}],calc:values=>countdownRows(values)},
- life:{title:"人生旅程",hint:"参考年龄可自行调整，仅是时间进度假设，不代表预期寿命。按公历自然日计算。",fields:[date("出生日期",""),number("参考年龄","岁","80")],calc:([birth,target])=>{const r=lifeData(birth,target);return [["当前年龄",r.age+" 周岁"],["已经历",r.elapsed+" 天"],["参考目标日期",r.target],["人生进度",pct(r.ratio*100)],["距离参考目标",r.remaining+" 天"]];}},
+ countdown:{title:"倒计时 / 纪念日",hint:"按设备当地时间；周末指周六零点，下班默认工作日 18:00（不考虑调休）；节假日使用中国大陆 2027 年官方假期起始日。生日与纪念日按公历每年重复。",fields:[choice("事件类型",[["weekend","周末"],["offwork","下班"],["holiday","下个节假日"],["birthday","生日"],["anniversary","纪念日"],["custom","自定义"]]),{label:"名称（选填）",type:"text",value:"",optional:true},date("日期"),{label:"时间",type:"time",value:"18:00"},choice("选择节假日",[["nearest","最近的节假日"],...holidayStarts.map(([d,n])=>[d,n+" · "+d])])],calc:values=>countdownRows(values)},
+ life:{title:"人生旅程",hint:"参考年龄可自行调整，仅是时间进度假设，不代表预期寿命。按公历自然日计算。",fields:[date("出生日期",""),number("参考年龄","岁","80")],calc:([birth,target])=>{const r=lifeData(birth,target);return [["当前年龄",r.age+" 周岁"],["已经历",r.elapsed+" 天"],["参考目标日期",r.target],["人生进度",pct(r.ratio*100)],["距离参考目标",r.remaining+" 天"],["下次生日",r.nextBirthday],["生日倒计时",r.birthdayDays+" 天"]];}},
  rmb:{title:"人民币大写",hint:"支持非负人民币金额，最多12位整数、2位小数。",fields:[{label:"金额",type:"number",unit:"元",value:"",raw:true}],calc:([raw])=>[["人民币大写",rmbUpper(raw)]]},
  unit:{title:"单位换算",hint:"点击任意单位输入数值，其他单位实时联动。",fields:[],calc:([kind,v,a,b])=>[["换算结果",formatNumber(convertUnit(kind,v,a,b))+" "+unitSymbol(kind,b)]]},
  custom:{title:"自定义公式",hint:"使用变量 A、B 和 + − × ÷ ^ ( )。例如 (B-A)/B*100；单位仅用于显示。",fields:[{label:"公式",type:"text",value:"(B-A)/B*100"},number("A"),number("B"),choice("结果单位",[["%","%"],["pp","pp"],["","无单位"],["元","元"]])],calc:([formula,a,b,u])=>{if(!/^[AB0-9.\s+\-−×÷*/^()]+$/i.test(formula)||formula.length>180)throw Error("公式仅支持 A、B、数字及基本运算");const exp=formula.toUpperCase().replace(/A/g,"("+a+")").replace(/B/g,"("+b+")");const result=evaluateExpression(exp);if(result===null||!Number.isFinite(result))throw Error("公式无效");return [["计算结果",formatNumber(result)+u]];}}
@@ -915,7 +918,10 @@ function calcUnitSheet(){
     return {values:[unitKind,v,unitSource,target],rows:[first,...rows]};
 }
 function updateMetricFields(){const inputs=extraFields.querySelectorAll("[data-field]"),mode=inputs[0].value,type=inputs[3].value;inputs[1].closest(".sheet-row").querySelector(".sheet-label").textContent=mode==="normal"?"当前值":"本期";inputs[2].closest(".sheet-row").querySelector(".sheet-label").textContent=mode==="normal"?"对比值":mode==="yoy"?"同期":"上期";for(const i of [1,2])inputs[i].closest(".sheet-row").querySelector(".sheet-unit").textContent=unitNames[type]||"";}
+function loadLifeProfile(){try{const v=JSON.parse(settings.getItem("calclab-life-profile")||"null");if(v&&Array.isArray(v.values)){lifeData(...v.values);return v.values;}}catch{}return null;}
+function saveLifeProfile(values){lifeData(...values);settings.setItem("calclab-life-profile",JSON.stringify({values}));}
 function openExtra(key,values){
+    if(key==="life"&&!values)values=loadLifeProfile()||undefined;
     const cfg=extraConfig[key];if(!cfg)return;activeExtra=key;closeToolKeyboard();setSheetMore(false);document.getElementById("toolSupplement").hidden=true;document.getElementById("toolSupplement").replaceChildren();
     extraDialog.classList.toggle("unit-sheet",key==="unit");unitTabs.hidden=key!=="unit";
     document.getElementById("extraTitle").textContent=cfg.title;document.getElementById("extraHint").textContent=cfg.hint;extraFields.replaceChildren();extraStatus.textContent="";
@@ -933,7 +939,7 @@ function openExtra(key,values){
         inp.value=values?.[i]??(typeof field.value==="function"?field.value():field.value);
         if(field.type==="number")renderToolNumber(inp);
         inp.addEventListener("input",()=>{if(key==="metric")updateMetricFields();if(key==="countdown")updateCountdownFields();calcExtra();});
-        inp.addEventListener("change",()=>{if(key==="metric")updateMetricFields();calcExtra();});
+        inp.addEventListener("change",()=>{if(key==="metric")updateMetricFields();if(key==="countdown")updateCountdownFields();calcExtra();});
         if(field.type==="select")inp.addEventListener("focus",closeToolKeyboard);
         control.append(inp);const unit=document.createElement("span");unit.className="sheet-unit";unit.textContent=field.unit||"";control.append(unit);row.append(control);extraFields.append(row);
         if(field.type==="number")row.addEventListener("click",e=>{if(!inp.contains(e.target))focusToolInput(inp);});
@@ -1007,7 +1013,7 @@ for(const target of [sheetHandle,sheetHead]){
 sheetHandle.addEventListener("click",()=>{if(!suppressHandleClick)extraDialog.close();suppressHandleClick=false;});
 extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")&&activeToolInput)closeToolKeyboard();});
 
-document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){saveCountdown(r.values);renderToolSupplement(r.values);extraStatus.textContent="倒计时已保存";return;}await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch{extraStatus.textContent="历史保存失败";}};
+document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){saveCountdown(r.values);renderToolSupplement(r.values);extraStatus.textContent="倒计时已保存";return;}if(activeExtra==="life"){saveLifeProfile(r.values);renderToolSupplement(r.values);extraStatus.textContent="人生档案已保存";return;}await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch{extraStatus.textContent="历史保存失败";}};
 document.getElementById("extraCopy").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
 
 /* Measure the real standalone layout viewport; safe-area padding is handled by CSS. */
@@ -1088,7 +1094,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.10.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.10.1 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1226,18 +1232,39 @@ extraDialog.addEventListener("close",()=>moreHighlight.clear());
 
 /* Local countdown dashboard and progress card. */
 const toolSupplement=document.getElementById("toolSupplement");
+function countdownIcon(kind){
+    const paths={weekend:'<rect x="4" y="6" width="16" height="15" rx="3"/><path d="M8 3v6m8-6v6M4 11h16"/>',offwork:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l-4 3"/>',holiday:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m3 0h1M7 17h2m3 0h2"/>',birthday:'<path d="M4 13h16v8H4zM4 17h16M8 13V9m4 4V8m4 5V9M8 6v1m4-3v2m4 0v1"/>',anniversary:'<path d="M12 20 4.5 12.5a5 5 0 0 1 7.5-6.6 5 5 0 0 1 7.5 6.6Z"/>',custom:'<circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m5 1 2-2m-7 4v5l3 2"/>'};
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[kind]||paths.custom)+'</svg>';
+}
+
 function updateCountdownFields(){
-    const inputs=extraFields.querySelectorAll("[data-field]");if(inputs.length<4)return;
+    const inputs=extraFields.querySelectorAll("[data-field]");if(inputs.length<5)return;
     const kind=inputs[0].value;
     inputs[2].closest(".sheet-row").hidden=!["birthday","anniversary","custom"].includes(kind);
     inputs[3].closest(".sheet-row").hidden=!["offwork","custom"].includes(kind);
+    inputs[4].closest(".sheet-row").hidden=kind!=="holiday";
 }
 function renderToolSupplement(values){
     toolSupplement.hidden=!["countdown","life"].includes(activeExtra);
     if(toolSupplement.hidden)return;
     if(activeExtra==="life"){
-        toolSupplement.replaceChildren();if(!values)return;
-        const r=lifeData(...values),p=document.createElement("div");p.className="life-progress";const title=document.createElement("div");title.textContent="人生时间进度（参考） "+pct(r.ratio*100);const bar=document.createElement("progress");bar.max=1;bar.value=Math.min(1,r.ratio);p.append(title,bar);toolSupplement.append(p);return;
+        toolSupplement.replaceChildren();
+        if(values){
+            const r=lifeData(...values),p=document.createElement("div");p.className="life-progress";
+            function progressRow(label,detail,ratio){
+                const head=document.createElement("div");head.className="life-progress-label";const a=document.createElement("span"),b=document.createElement("strong");a.textContent=label;b.textContent=detail;head.append(a,b);
+                const bar=document.createElement("progress");bar.max=1;bar.value=Math.max(0,Math.min(1,ratio));p.append(head,bar);
+            }
+            progressRow("人生时间进度（参考）",pct(r.ratio*100),r.ratio);
+            progressRow("距离参考目标",formatNumber(r.remaining)+" 天",r.ratio);
+            progressRow("下次生日进度",formatNumber(r.birthdayDays)+" 天",r.birthdayRatio);
+            const note=document.createElement("div");note.className="life-profile-note";note.textContent="参考年龄仅用于时间进度，不代表实际寿命。";p.append(note);
+            const save=document.createElement("button");save.type="button";save.className="countdown-save life-save";const saved=loadLifeProfile();save.textContent=saved&&JSON.stringify(saved)===JSON.stringify(values)?"已保存 · 自动更新":"＋ 保存人生档案";save.onclick=()=>{const result=calcExtra();if(result){saveLifeProfile(result.values);renderToolSupplement(result.values);extraStatus.textContent="人生档案已保存";}};toolSupplement.append(p,save);
+        }
+        if(loadLifeProfile()){
+            const clear=document.createElement("button");clear.type="button";clear.className="life-clear";clear.textContent="移除已保存的人生档案";clear.onclick=()=>{settings.setItem("calclab-life-profile","null");openExtra("life",["","80"]);};toolSupplement.append(clear);
+        }
+        return;
     }
     // Do not rebuild the saved rows every second; only update their live text.
     if(!toolSupplement.querySelector(".countdown-saved")||toolSupplement.dataset.count!==String(savedCountdowns().map(x=>x.id).join(","))){
@@ -1247,6 +1274,9 @@ function renderToolSupplement(values){
         const list=document.createElement("div");list.className="countdown-saved sheet-group";toolSupplement.append(list);
         for(const item of savedCountdowns()){
             const row=document.createElement("div");row.className="countdown-card";const b=document.createElement("button");b.type="button";b.className="countdown-entry";b.dataset.countdownId=item.id;b.onclick=()=>openExtra("countdown",item.values);
+            const icon=document.createElement("span");icon.className="countdown-icon";icon.innerHTML=countdownIcon(item.values[0]);
+            const text=document.createElement("span");text.className="countdown-text";const title=document.createElement("strong");title.className="countdown-name";const detail=document.createElement("span");detail.className="countdown-detail";text.append(title,detail);
+            const chevron=document.createElement("span");chevron.className="countdown-chevron";chevron.setAttribute("aria-hidden","true");chevron.textContent="›";b.append(icon,text,chevron);
             const del=document.createElement("button");del.type="button";del.className="countdown-delete";del.setAttribute("aria-label","删除倒计时");del.textContent="×";del.onclick=()=>{settings.setItem("calclab-countdowns",JSON.stringify(savedCountdowns().filter(x=>x.id!==item.id)));renderToolSupplement(values);};
             row.append(b,del);list.append(row);
         }
@@ -1254,13 +1284,13 @@ function renderToolSupplement(values){
     }
     for(const item of savedCountdowns()){
         const b=[...toolSupplement.querySelectorAll("[data-countdown-id]")].find(x=>x.dataset.countdownId===item.id);if(!b)continue;
-        try{const r=countdownRows(item.values);b.textContent=r[0][1]+" · "+r[3][1]+" · "+r[3][0];}catch{b.textContent="需要更新事件日期";}
+        try{const r=countdownRows(item.values);b.querySelector(".countdown-name").textContent=r[0][1];b.querySelector(".countdown-detail").textContent=r[3][0]+" "+r[3][1];}catch{b.querySelector(".countdown-name").textContent=item.values[1]||"节假日";b.querySelector(".countdown-detail").textContent="需要更新事件日期";}
     }
 }
 setInterval(()=>{
     if(!extraDialog.open||activeExtra!=="countdown"||document.hidden)return;
-    const inputs=[...extraFields.querySelectorAll("[data-field]")];if(inputs.length!==4)return;
-    try{const values=inputs.map(x=>x.value),rows=countdownRows(values),nodes=extraResult.querySelectorAll(".result-row strong");rows.forEach((r,i)=>{if(nodes[i])nodes[i].textContent=r[1];});renderToolSupplement(values);}catch{}
+    const inputs=[...extraFields.querySelectorAll("[data-field]")];if(inputs.length!==5)return;
+    try{const values=inputs.map(x=>x.value),rows=countdownRows(values),nodes=extraResult.querySelectorAll(".result-row strong");rows.forEach((r,i)=>{if(nodes[i]){nodes[i].textContent=r[1];nodes[i].previousElementSibling.textContent=r[0];}});renderToolSupplement(values);}catch{}
 },1000);
 
 /* Display preferences persist independently of calculation history. */
@@ -1326,3 +1356,7 @@ window.addEventListener("pointermove",e=>{if(e.pointerType==="mouse"&&bodyHold)h
 window.addEventListener("pointerup",e=>{if(e.pointerType==="mouse")holdEnd(e);},true);
 sheetBody.addEventListener("click",e=>{if(performance.now()<bodyBlockUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
 extraDialog.addEventListener("close",()=>{bodyHold=null;});
+
+let lifeRefreshDate=todayISO();
+setInterval(()=>{if(extraDialog.open&&activeExtra==="life"&&!document.hidden&&todayISO()!==lifeRefreshDate){lifeRefreshDate=todayISO();calcExtra();}},1000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&extraDialog.open&&activeExtra==="life"){lifeRefreshDate=todayISO();calcExtra();}});

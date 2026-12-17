@@ -546,3 +546,28 @@ button{touch-action:manipulation;} .key,.science-grid button{user-select:none;-w
 .life-progress{margin:16px 0;padding:14px;background:#1c1c1e;border-radius:12px;font-size:14px;color:#d7d7da;}
 .life-progress progress{display:block;width:100%;height:12px;margin-top:12px;accent-color:#ff9f0a;}
 @media(prefers-reduced-motion:reduce){#functionMenu,.menu-scroll-rail,.pref-switch,.pref-switch::before{transition:none;}}
+
+/* V0.10.1: vector optical centers, saved life profile and icon-led countdown rows. */
+.keypad .key>.centered-glyph{display:block;margin:0;padding:0;align-self:center;justify-self:center;pointer-events:none;transform:none;overflow:visible;}
+.keypad .operator-key>.centered-glyph{width:52%;height:52%;max-width:44px;max-height:44px;}
+.keypad .equals-key>.centered-glyph{width:52%;height:auto;aspect-ratio:1;max-width:44px;max-height:44px;}
+.keypad .key[data-action="negate"]>.centered-glyph{width:56%;height:56%;max-width:38px;max-height:38px;}
+.keypad .key[data-action="backspace"]>.centered-glyph,.keypad #openHistoryBtn>.centered-glyph,.keypad #openFunctionMenu>.centered-glyph{width:38%;height:38%;max-width:32px;max-height:32px;}
+.keypad #scienceToggle>.centered-glyph{width:43%;height:43%;max-width:35px;max-height:35px;}
+.countdown-entry{display:flex;align-items:center;gap:11px;padding:9px 0;min-height:60px;min-width:0;}
+.countdown-icon{color:#ff9f0a;display:grid;place-items:center;width:26px;height:26px;flex:none;}
+.countdown-icon svg{width:24px;height:24px;}
+.countdown-text{display:flex;flex-direction:column;flex:1;min-width:0;gap:5px;}
+.countdown-name{font-size:16px;font-weight:550;overflow-wrap:anywhere;}
+.countdown-detail{color:#a0a0a5;font-size:12px;line-height:1.4;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;}
+.countdown-chevron{font-size:24px;color:#777;flex:none;}
+.countdown-delete{font-size:20px;min-width:28px;opacity:.85;}
+.life-progress-label{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:15px;}
+.life-progress-label:first-child{margin-top:0;}
+.life-progress-label strong{font-size:14px;color:#ffb544;white-space:nowrap;}
+.life-progress progress{appearance:none;-webkit-appearance:none;height:8px;margin-top:8px;border:0;border-radius:8px;overflow:hidden;background:#373739;}
+.life-progress progress::-webkit-progress-bar{background:#373739;border-radius:8px;}
+.life-progress progress::-webkit-progress-value{background:#ff9f0a;border-radius:8px;}
+.life-progress progress::-moz-progress-bar{background:#ff9f0a;border-radius:8px;}
+.life-profile-note{font-size:11px;color:#999;line-height:1.5;margin-top:15px;}
+.life-clear{display:block;width:100%;background:none;color:#ff6961;border:0;min-height:40px;font-size:13px;}
