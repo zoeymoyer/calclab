@@ -1,7 +1,7 @@
-/* V0.11.1: browser-owned top layer and focus. No shadow overlay stack. */
+/* V0.12.0: browser-owned top layer and focus. No shadow overlay stack. */
 const motionAllowed=()=>!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const supportsPopover=typeof HTMLElement.prototype.showPopover==="function";
-const popupIds=["functionMenu","sheetMoreMenu"];
+const popupIds=["functionMenu","sheetMoreMenu","calcContext"];
 // The first focus target is neutral, not a destructive action or an editable field.
 function focusPanel(panel){panel.querySelector(":scope > .panel-focus")?.focus({preventScroll:true});}
 document.documentElement.dataset.inputMode="pointer";
@@ -59,7 +59,7 @@ document.addEventListener("pointerdown",e=>{
     dismissTap=null;
     const id=[...popupIds].reverse().find(id=>isPopupOpen(document.getElementById(id)));
     if(!id)return;
-    const panel=document.getElementById(id),trigger=document.getElementById(id==="functionMenu"?"openFunctionMenu":"extraMore");
+    const panel=document.getElementById(id),trigger=id==="calcContext"?null:document.getElementById(id==="functionMenu"?"openFunctionMenu":"extraMore");
     const path=e.composedPath();
     if(!path.includes(panel)&&!path.includes(trigger)){
         dismissTap={panel,trigger};e.preventDefault();
@@ -204,19 +204,14 @@ async function clearHistory() {
     await refreshHistory();
 }
 
-async function trimHistory() {
-    const all = await getHistory(MAX_HISTORY + 100);
-    if (all.length <= MAX_HISTORY) return;
-    const db = await openDb();
-    await new Promise((resolve, reject) => {
-        const tx = db.transaction(HISTORY_STORE, "readwrite");
-        const store = tx.objectStore(HISTORY_STORE);
-        all.slice(MAX_HISTORY).forEach(item => store.delete(item.id));
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
+async function trimHistory(){
+    const db=await openDb();
+    await new Promise((resolve,reject)=>{
+        const tx=db.transaction(HISTORY_STORE,"readwrite"),store=tx.objectStore(HISTORY_STORE),count=store.count();
+        count.onsuccess=()=>{let excess=count.result-MAX_HISTORY;if(excess<=0)return;const req=store.openCursor();req.onsuccess=()=>{const cur=req.result;if(cur&&excess>0){cur.delete();excess--;if(excess>0)cur.continue();}};};
+        tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error("历史整理中断"));
     });
 }
-
 function normalizeInput(text) {
     return String(text).replaceAll("−", "-").replaceAll("×", "*").replaceAll("÷", "/").replaceAll(",", "");
 }
@@ -318,34 +313,74 @@ function evaluateRpn(rpn) {
     return stack[0].value;
 }
 
+/* Exact rational intermediate values for ordinary decimal arithmetic.
+   Bounded numerators/denominators keep adversarial input from freezing the UI.
+   Transcendental functions, irrational roots and out-of-bound values use Number. */
+function rational(n,d=1n){
+    if(d===0n)return null;if(d<0n){n=-n;d=-d;}
+    let a=n<0n?-n:n,b=d;while(b){const r=a%b;a=b;b=r;}
+    if(a){n/=a;d/=a;}
+    return n.toString().length<=240&&d.toString().length<=240?{n,d}:null;
+}
+function decimalRational(text){
+    const m=String(text).match(/^(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/);
+    if(!m||!(m[1]||m[2]))return null;
+    const frac=m[2]||"",digits=(m[1]+frac).replace(/^0+/,"")||"0",exp=Number(m[3]||0)-frac.length;
+    if(digits.length>120||!Number.isInteger(exp)||Math.abs(exp)>120)return null;
+    const n=BigInt(digits);return exp>=0?rational(n*10n**BigInt(exp)):rational(n,10n**BigInt(-exp));
+}
+function exactBinary(a,b,op){
+    if(!a||!b)return null;
+    if(op==="+")return rational(a.n*b.d+b.n*a.d,a.d*b.d);
+    if(op==="-")return rational(a.n*b.d-b.n*a.d,a.d*b.d);
+    if(op==="*")return rational(a.n*b.n,a.d*b.d);
+    if(op==="/")return rational(a.n*b.d,a.d*b.n);
+    if(op==="^"&&b.d===1n&&b.n>=-30n&&b.n<=30n){
+        const p=b.n<0n?-b.n:b.n;if(a.n===0n&&b.n<0n)return null;
+        // Avoid growing extremely large exact integers.
+        if(p>0n&&Math.max(a.n.toString().length,a.d.toString().length)*Number(p)>480)return null;
+        return b.n<0n?rational(a.d**p,a.n**p):rational(a.n**p,a.d**p);
+    }
+    return null;
+}
 function evaluateExpression(text) {
-    const src = normalizeInput(text).replace(/\s+/g, "");
-    if (!src) return null;
-    let i=0; const node=(value,isPercent=false)=>({value,isPercent});
-    const peek=()=>src[i], eat=c=>peek()===c?(i++,true):false;
+    const src=normalizeInput(text).replace(/\s+/g,"");if(!src)return null;
+    if(src.length>4096)throw Error("表达式过长");
+    let i=0,depth=0;
+    const node=(value,isPercent=false,exact=null)=>({value:exact?Number(exact.n)/Number(exact.d):value,isPercent,exact});
+    const bin=(a,b,op)=>node(op==="+"?a.value+b.value:op==="-"?a.value-b.value:op==="*"?a.value*b.value:op==="/"?a.value/b.value:a.value**b.value,false,exactBinary(a.exact,b.exact,op));
+    const peek=()=>src[i],eat=c=>peek()===c?(i++,true):false;
     function primary(){
         let v;
-        if(eat("(")){v=add();if(!eat(")"))throw Error("括号不匹配");}
+        if(eat("(")){if(++depth>128)throw Error("括号层级过深");v=add();depth--;if(!eat(")"))throw Error("括号不匹配");}
         else if(eat("π"))v=node(Math.PI);
         else if(eat("e"))v=node(Math.E);
-        else {const m=src.slice(i).match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/);if(!m)throw Error("表达式不完整");i+=m[0].length;v=node(Number(m[0]));}
-        while(eat("%"))v=node(v.value/100,true);return v;
+        else{const m=src.slice(i).match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/);if(!m)throw Error("表达式不完整");i+=m[0].length;v=node(Number(m[0]),false,decimalRational(m[0]));}
+        while(eat("%"))v=node(v.value/100,true,v.exact?rational(v.exact.n,v.exact.d*100n):null);
+        return v;
     }
-    function power(){let a=primary();const op=peek();if(op&&"^#$".includes(op)){i++;let b=unary();if(op==="^")a=node(a.value**b.value);else if(op==="#"){if(a.value===0)throw Error("根指数不能为 0");a=node(b.value<0&&Number.isInteger(a.value)&&Math.abs(a.value%2)===1?-((-b.value)**(1/a.value)):b.value**(1/a.value));}else{if(a.value<=0||a.value===1||b.value<=0)throw Error("对数参数无效");a=node(Math.log(b.value)/Math.log(a.value));}}return a;}
-    function unary(){if(eat("-")){const x=unary();return node(-x.value,x.isPercent);}if(eat("+"))return unary();return power();}
-    function mul(){let a=unary();while(peek()==="*"||peek()==="/"||peek()==="("||peek()==="π"||peek()==="e"){const op=peek();if(op==="*"||op==="/")i++;const b=unary();if(op==="/"&&b.value===0)throw Error("无法除以 0");a=node(op==="/"?a.value/b.value:a.value*b.value);}return a;}
-    function add(){let a=mul();while(peek()==="+"||peek()==="-"){const op=src[i++],b=mul(),d=b.isPercent?a.value*b.value:b.value;a=node(op==="+"?a.value+d:a.value-d);}return a;}
+    function power(){
+        let a=primary();const op=peek();
+        if(op&&"^#$".includes(op)){i++;let b=unary();if(op==="^")a=bin(a,b,"^");
+        else if(op==="#"){if(a.value===0)throw Error("根指数不能为 0");a=node(b.value<0&&Number.isInteger(a.value)&&Math.abs(a.value%2)===1?-((-b.value)**(1/a.value)):b.value**(1/a.value));}
+        else{if(a.value<=0||a.value===1||b.value<=0)throw Error("对数参数无效");a=node(Math.log(b.value)/Math.log(a.value));}}
+        return a;
+    }
+    function unary(){if(eat("-")){const x=unary();return node(-x.value,x.isPercent,x.exact?rational(-x.exact.n,x.exact.d):null);}if(eat("+"))return unary();return power();}
+    function mul(){let a=unary();while(peek()==="*"||peek()==="/"||peek()==="("||peek()==="π"||peek()==="e"){const op=peek();if(op==="*"||op==="/")i++;const b=unary();if(op==="/"&&(b.exact?b.exact.n===0n:b.value===0))throw Error("无法除以 0");a=bin(a,b,op==="/"?"/":"*");}return a;}
+    function add(){let a=mul();while(peek()==="+"||peek()==="-"){const op=src[i++],b=mul(),d=b.isPercent?bin(a,b,"*"):b;a=bin(a,d,op);}return a;}
     const out=add();if(i!==src.length)throw Error("表达式不完整");if(!Number.isFinite(out.value))throw Error("结果超出范围");return out.value;
 }
 function roundSafe(value){return value===0?0:Number(value.toPrecision(15));}
-function formatNumber(value){const v=roundSafe(value);return Math.abs(v)>=1e15||(v!==0&&Math.abs(v)<1e-10)?v.toExponential(Math.min(10,displayPrefs.decimals)).replace(/\.?0+e/,"e"):new Intl.NumberFormat("zh-CN",{maximumFractionDigits:displayPrefs.decimals,useGrouping:displayPrefs.grouping}).format(v);}
+let displayFormatter=null,displayFormatterKey="";
+function formatNumber(value){const v=roundSafe(value),key=displayPrefs.decimals+":"+displayPrefs.grouping;if(Math.abs(v)>=1e15||(v!==0&&Math.abs(v)<1e-10))return v.toExponential(Math.min(10,displayPrefs.decimals)).replace(/\.?0+e/,"e");if(key!==displayFormatterKey){displayFormatter=new Intl.NumberFormat("zh-CN",{maximumFractionDigits:displayPrefs.decimals,useGrouping:displayPrefs.grouping});displayFormatterKey=key;}return displayFormatter.format(v);}
 function makeToken(type, display, evalValue = display, extra = {}) { return {type, display, eval: evalValue, atomic: false, ...extra}; }
 function cloneTokens(tokens) { return tokens.map(t => ({...t})); }
 
 function parseDisplay(text) {
-    const parts = String(text || "").match(/\d[\d,]*(?:\.\d+)?(?:[eE][+\-]?\d+)?|π|e|%|[+\-−×÷*/^()]/g) || [];
+    const parts = String(text || "").match(/(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?|π|e|%|[+\-−×÷*/^()]/g) || [];
     return parts.map(part => {
-        if (/^\d/.test(part)) return makeToken("number", part, part.replaceAll(",", ""));
+        if (/^[\d.]/.test(part)) return makeToken("number", part, part.replaceAll(",", ""));
         if (part === "π" || part === "e") return makeToken("number", part, part, {atomic: true});
         if (part === "%") return makeToken("percent", "%", "%", {atomic: true});
         if (part === "(" || part === ")") return makeToken("paren", part, part, {atomic: true});
@@ -514,7 +549,7 @@ function numericContext() {
     return {value:v,display:displayExpression(),index:0,end:expressionTokens.length-1,compound:true};
 }
 function replaceScience(display,value,index,end=index) {
-    const t=makeToken("number",display,String(roundSafe(value)),{atomic:true,scientific:true});
+    const t=makeToken("number",display,String(value),{atomic:true,scientific:true});
     if(index>=0){expressionTokens.splice(index,end-index+1,t);selectedTokenIndex=index;}
     else{expressionTokens=[t];selectedTokenIndex=0;}
     closingEdit=false;replaceSelectedOnNumber=true;renderExpression();updateLiveResult();
@@ -580,7 +615,7 @@ function applyScience(action) {
 async function commitCalculation() {
     const ev=evalExpression();if(!ev||saving||committed)return;
     try{const value=evaluateExpression(ev);if(value===null)return;const shown=displayExpression(), snapshot=cloneTokens(expressionTokens);
-        saving=true;committed=true;lastAnswer=String(roundSafe(value));resultEl.textContent=formatNumber(value);fitResult();
+        saving=true;committed=true;lastAnswer=String(value);resultEl.textContent=formatNumber(value);fitResult();
         try{settings.setItem("calclab-last-answer",lastAnswer);}catch{}
         try{await addHistory({expression:shown,result:formatNumber(value),rawResult:value,createdAt:Date.now(),type:"basic",metadata:{tokens:snapshot}});}catch{showTransient("计算成功，历史未能保存");}
     }catch(e){errorEl.textContent=e.message;}finally{saving=false;}
@@ -611,8 +646,7 @@ function restoreHistory(item) {
     if(item.type==="metric"&&item.metadata?.mode){if(historyDialog.open)historyDialog.close();const m=item.metadata;openExtra("metric",[m.mode,m.a,m.b,m.type]);return;}
     if(item.type==="extra"&&item.metadata?.key){if(historyDialog.open)historyDialog.close();openExtra(item.metadata.key,item.metadata.values);return;}
     if(item.type!=="basic"){showTransient("该旧记录仅供查看");return;}
-    if (item.metadata?.tokens?.length) setTokens(item.metadata.tokens);
-    else setExpression(item.expression);
+    editCalc(()=>{if(item.metadata?.tokens?.length)setTokens(item.metadata.tokens);else setExpression(item.expression);});
     if(historyDialog.open)historyDialog.close();
 }
 
@@ -659,15 +693,17 @@ function renderFull(items, container, full) {
     container.replaceChildren(...nodes);
 }
 
-async function refreshHistory() {
-    const items = await getHistory();
+let historyRefreshId=0;
+function desktopHistoryVisible(){return !!desktopHistoryEl.getClientRects().length;}
+async function refreshHistory(){
+    const id=++historyRefreshId,full=historyDialog.open,desktop=desktopHistoryVisible();
+    const items=await getHistory(full||desktop?MAX_HISTORY:4);if(id!==historyRefreshId)return;
     renderRecent(items.slice(0,4));
-    renderFull(items, desktopHistoryEl, false);
-    renderFull(items, fullHistoryEl, true);
-    if (navigator.storage?.estimate) {
-        try { const {usage=0} = await navigator.storage.estimate(); document.getElementById("storageInfo").textContent = `本地保存 · 当前站点约 ${usage/1024/1024 < .1 ? "<0.1" : (usage/1024/1024).toFixed(1)} MB · 自动保留最近 1000 条`; } catch {}
-    }
+    if(desktop)renderFull(items,desktopHistoryEl,false);
+    if(full)renderFull(items,fullHistoryEl,true);
+    if(full&&navigator.storage?.estimate){try{const {usage=0}=await navigator.storage.estimate();document.getElementById("storageInfo").textContent="本地保存 · 当前站点约 "+(usage/1024/1024<.1?"<0.1":(usage/1024/1024).toFixed(1))+" MB · 自动保留最近 1000 条";}catch{}}
 }
+matchMedia("(min-width:768px)").addEventListener("change",()=>refreshHistory().catch(()=>{}));
 
 function setScience(open) {
     document.querySelector('[data-action="science"]').setAttribute("aria-pressed",String(open));
@@ -678,40 +714,127 @@ function setScience(open) {
 }
 
 
-expressionEl.addEventListener("click", e => {
-    const tokenEl = e.target.closest(".expr-token");
-    if (tokenEl) selectToken(Number(tokenEl.dataset.index));
-    else if (expressionTokens.length) selectToken(expressionTokens.length - 1);
+/* Undo stores expression edits, not committed history, with a bounded stack. */
+const undoEdits=[],redoEdits=[],EDIT_LIMIT=100;
+function captureEdit(){return {tokens:cloneTokens(expressionTokens),index:selectedTokenIndex,committed,closingEdit,replaceSelectedOnNumber,answer:lastAnswer};}
+function applyEdit(s){expressionTokens=cloneTokens(s.tokens);selectedTokenIndex=s.index;committed=s.committed;closingEdit=s.closingEdit;replaceSelectedOnNumber=s.replaceSelectedOnNumber;lastAnswer=s.answer;renderExpression();updateLiveResult();}
+function editCalc(fn){
+    const before=captureEdit(),result=fn(),after=captureEdit();
+    if(JSON.stringify(before.tokens)!==JSON.stringify(after.tokens)){undoEdits.push(before);if(undoEdits.length>EDIT_LIMIT)undoEdits.shift();redoEdits.length=0;}
+    return result;
+}
+function undoCalc(){if(!undoEdits.length)return false;redoEdits.push(captureEdit());applyEdit(undoEdits.pop());return true;}
+function redoCalc(){if(!redoEdits.length)return false;undoEdits.push(captureEdit());applyEdit(redoEdits.pop());return true;}
+function clearCalc(){committed=false;expressionTokens=[];selectedTokenIndex=-1;closingEdit=false;replaceSelectedOnNumber=true;renderExpression();updateLiveResult();}
+
+/* Strict paste: no dropping unknown characters, no evaluating arbitrary JS.
+   Tab/newline separated numeric cells are added; percentages in a list are
+   converted to explicit fractions to avoid contextual calculator percent semantics. */
+function cleanPasteNumber(s){
+    return s.replace(/[\d,.]+/g,v=>{
+        if(v.includes(",")&&!/^\d{1,3}(?:,\d{3})+(?:\.\d*)?$/.test(v))throw Error("千位分隔符格式不正确");
+        return v.replaceAll(",","");
+    });
+}
+function normalizePaste(raw){
+    let s=String(raw??"").normalize("NFKC").trim().replace(/[−–]/g,"-").replace(/[×✕]/g,"*").replace(/÷/g,"/");
+    if(!s||s.length>4096)throw Error("请粘贴 1–4096 个字符的数字或算式");
+    const cells=s.split(/[\t\r\n]+/).map(x=>x.trim()).filter(Boolean);
+    const num=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?%?$/;
+    const cell=x=>cleanPasteNumber(x.replace(/^[¥￥$]\s*/,""));
+    if(cells.length>1){
+        const ns=cells.map(cell);if(!ns.every(x=>num.test(x)))throw Error("表格粘贴仅支持数字单元格，不能包含标题或文字");
+        const percentages=ns.filter(x=>x.endsWith("%")).length;
+        if(percentages&&percentages!==ns.length)throw Error("请勿混合粘贴百分比和普通数值");
+        s=ns.map(x=>x.endsWith("%")?"("+x.slice(0,-1)+"/100)":"("+x+")").join("+");
+    }else{
+        s=cleanPasteNumber(s.replace(/^[¥￥$]\s*/,""));
+        if(/\d\s+\d/.test(s))throw Error("多个数字请使用换行、制表符或运算符分隔");
+        s=s.replace(/\s+/g,"");
+    }
+    if(!/^[\d.eEπ+\-*/^()%]+$/.test(s)||s.length>4096)throw Error("不支持的算式字符");
+    const value=evaluateExpression(s),tokens=parseDisplay(s);
+    if(value===null||!Number.isFinite(value)||tokens.map(t=>t.eval).join("")!==s)throw Error("无法识别完整算式");
+    return {tokens,value};
+}
+function pasteCalculation(raw){const parsed=normalizePaste(raw);editCalc(()=>setTokens(parsed.tokens));return parsed.value;}
+
+const calcContext=document.getElementById("calcContext"),pasteDialog=document.getElementById("pasteDialog"),pasteText=document.getElementById("pasteText"),pasteError=document.getElementById("pasteError");
+function showCalcContext(target){
+    if(anyOverlayOpen()&&!isPopupOpen(calcContext))return;
+    const r=target.getBoundingClientRect();
+    calcContext.style.setProperty("--context-right",Math.max(8,innerWidth-r.right)+"px");
+    calcContext.style.setProperty("--context-bottom",Math.max(8,innerHeight-r.top+5)+"px");
+    const expr=displayExpression(),valid=!!expr&&resultEl.textContent!=="—";
+    for(const b of calcContext.querySelectorAll("[data-calc-command]")){
+        const k=b.dataset.calcCommand;b.disabled=k==="undo"?!undoEdits.length:k==="redo"?!redoEdits.length:k==="copy-formula"?!expr:k==="copy-all"?!valid:k==="copy-result"?resultEl.textContent==="—":false;
+    }
+    openPopup(calcContext,target);focusPanel(calcContext);
+    // After measuring actual height, keep the popover within the usable viewport.
+    const h=calcContext.getBoundingClientRect().height;
+    calcContext.style.setProperty("--context-bottom",Math.max(8,Math.min(innerHeight-r.top+5,innerHeight-h-12))+"px");
+}
+function openPasteDialog(message=""){pasteText.value="";pasteError.textContent=message;pasteDialog.showModal();focusPanel(pasteDialog);}
+document.getElementById("cancelPaste").onclick=()=>pasteDialog.close();
+document.getElementById("applyPaste").onclick=()=>{try{pasteCalculation(pasteText.value);pasteText.blur();pasteDialog.close();showTransient("已粘贴");}catch(e){pasteError.textContent=e.message;}};
+async function pasteFromClipboard(){
+    try{if(!navigator.clipboard?.readText)throw Error();const s=await navigator.clipboard.readText();if(!s.trim())return openPasteDialog("剪贴板为空");try{pasteCalculation(s);showTransient("已粘贴");}catch(e){openPasteDialog(e.message);pasteText.value=s.slice(0,4096);}}
+    catch{openPasteDialog();}
+}
+async function copyCalculation(text){try{await navigator.clipboard.writeText(text);showTransient("已复制");}catch{showTransient("当前环境无法复制");}}
+calcContext.addEventListener("click",e=>{
+    const b=e.target.closest("[data-calc-command]");if(!b||b.disabled)return;
+    const k=b.dataset.calcCommand;closePopup(calcContext);
+    if(k==="undo")undoCalc();else if(k==="redo")redoCalc();else if(k==="paste")pasteFromClipboard();
+    else if(k==="copy-result")copyCalculation(resultEl.textContent);
+    else if(k==="copy-formula")copyCalculation(displayExpression());
+    else if(k==="copy-all")copyCalculation(displayExpression()+" = "+resultEl.textContent);
 });
+let calcHold=null,suppressCalcClick=null;
+function cancelCalcHold(){if(calcHold){clearTimeout(calcHold.timer);calcHold=null;}}
+for(const target of [expressionEl,resultEl,document.querySelector('[data-action="clear"]')]){
+    target.addEventListener("pointerdown",e=>{
+        if(e.button!==0||!e.isPrimary||anyOverlayOpen())return;
+        cancelCalcHold();suppressCalcClick=null;
+        const hold={target,x:e.clientX,y:e.clientY,id:e.pointerId,timer:0};calcHold=hold;
+        hold.timer=setTimeout(()=>{if(calcHold!==hold)return;calcHold=null;suppressCalcClick={target,until:performance.now()+900};showCalcContext(target);},450);
+    });
+    target.addEventListener("contextmenu",e=>{e.preventDefault();cancelCalcHold();if(!isPopupOpen(calcContext))showCalcContext(target);});
+    target.addEventListener("keydown",e=>{if(e.key==="ContextMenu"||(e.shiftKey&&e.key==="F10")){e.preventDefault();e.stopPropagation();showCalcContext(target);}});
+}
+document.addEventListener("pointermove",e=>{if(calcHold&&e.pointerId===calcHold.id&&Math.hypot(e.clientX-calcHold.x,e.clientY-calcHold.y)>10)cancelCalcHold();},true);
+for(const type of ["pointerup","pointercancel"])document.addEventListener(type,cancelCalcHold,true);
+document.addEventListener("click",e=>{if(suppressCalcClick&&performance.now()<suppressCalcClick.until&&suppressCalcClick.target.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();suppressCalcClick=null;}},true);
 
-document.querySelectorAll("[data-insert]").forEach(b => b.addEventListener("click", () => insertValue(b.dataset.insert)));
-document.querySelectorAll("[data-sci]").forEach(b => b.addEventListener("click", () => applyScience(b.dataset.sci)));
-document.querySelectorAll("[data-action]").forEach(b => b.addEventListener("click", async () => {
-    const action = b.dataset.action;
-    if (action === "clear") { committed=false; expressionTokens = []; selectedTokenIndex = -1; renderExpression(); updateLiveResult(); }
-    else if (action === "negate") toggleNegate();
-    else if (action === "percent") insertValue("%");
-    else if (action === "backspace") backspace();
-    else if (action === "science") setScience(!sciencePanel.classList.contains("open"));
-    else if (action === "copy") { try { await navigator.clipboard.writeText(resultEl.textContent); showTransient("已复制结果"); } catch { showTransient("当前环境无法复制"); } }
-    else if (action === "equals") await commitCalculation();
+expressionEl.addEventListener("click",e=>{const t=e.target.closest(".expr-token");if(t)selectToken(Number(t.dataset.index));else if(expressionTokens.length)selectToken(expressionTokens.length-1);});
+document.querySelectorAll("[data-insert]").forEach(b=>b.addEventListener("click",()=>editCalc(()=>insertValue(b.dataset.insert))));
+document.querySelectorAll("[data-sci]").forEach(b=>b.addEventListener("click",()=>editCalc(()=>applyScience(b.dataset.sci))));
+document.querySelectorAll("[data-action]").forEach(b=>b.addEventListener("click",async()=>{
+    const action=b.dataset.action;
+    if(action==="clear")editCalc(clearCalc);
+    else if(action==="negate")editCalc(toggleNegate);
+    else if(action==="percent")editCalc(()=>insertValue("%"));
+    else if(action==="backspace")editCalc(backspace);
+    else if(action==="science")setScience(!sciencePanel.classList.contains("open"));
+    else if(action==="equals")await commitCalculation();
 }));
-
-resultEl.addEventListener("click", async () => { try { await navigator.clipboard.writeText(resultEl.textContent); showTransient("已复制结果"); } catch { showTransient("当前环境无法复制"); } });
-document.getElementById("openHistoryBtn").addEventListener("click", () => {historyDialog.showModal();focusPanel(historyDialog);});
+resultEl.addEventListener("click",e=>{if(e.detail===0&&document.documentElement.dataset.inputMode==="keyboard")showCalcContext(resultEl);});
+document.getElementById("openHistoryBtn").addEventListener("click",()=>{historyDialog.showModal();focusPanel(historyDialog);refreshHistory().catch(()=>showTransient("历史读取失败"));});
 
 document.getElementById("closeHistoryBtn").addEventListener("click", () => historyDialog.close());
 document.getElementById("clearHistoryBtn").addEventListener("click", e => {e.stopPropagation();confirmDialog.showModal();focusPanel(confirmDialog);});
 document.getElementById("cancelClearBtn").addEventListener("click", e => {e.stopPropagation();confirmDialog.close();});
 document.getElementById("confirmClearBtn").addEventListener("click", async e => {e.stopPropagation();if(!confirmDialog.open)return;const b=e.currentTarget;if(b.disabled)return;b.disabled=true;try{await clearHistory();}catch{showTransient("清空失败");}finally{b.disabled=false;confirmDialog.close();}});
 
-document.addEventListener("keydown", async e => {
-    if (calculatorPage.hidden || e.metaKey || e.ctrlKey || e.altKey || anyOverlayOpen() || ["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
-    if (/^[0-9.]$/.test(e.key)) { e.preventDefault(); insertValue(e.key); }
-    else if (["+","-","*","/","^"] .includes(e.key)) { e.preventDefault(); insertValue(e.key); }
-    else if (["%","(",")"].includes(e.key)) { e.preventDefault(); insertValue(e.key); }
-    else if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); backspace(); }
-    else if (e.key === "Enter" || e.key === "=") { e.preventDefault(); await commitCalculation(); }
+function calculatorKeyboardAvailable(){return !calculatorPage.hidden&&!anyOverlayOpen()&&!["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)&&!document.activeElement?.isContentEditable;}
+document.addEventListener("paste",e=>{if(!calculatorKeyboardAvailable())return;const text=e.clipboardData?.getData("text/plain");if(!text)return;e.preventDefault();try{pasteCalculation(text);}catch(err){showTransient(err.message);}});
+document.addEventListener("keydown",async e=>{
+    if(!calculatorKeyboardAvailable()||e.altKey)return;
+    if(e.metaKey||e.ctrlKey){const k=e.key.toLowerCase();if(k==="z"||k==="y"){e.preventDefault();if(k==="y"||e.shiftKey)redoCalc();else undoCalc();}return;}
+    if(/^[0-9.]$/.test(e.key)||["+","-","*","/","^","%","(",")"].includes(e.key)){e.preventDefault();editCalc(()=>insertValue(e.key));}
+    else if(e.key==="Backspace"||e.key==="Delete"){e.preventDefault();editCalc(backspace);}
+    else if(e.key==="Enter"&&document.activeElement===resultEl){e.preventDefault();showCalcContext(resultEl);}
+    else if(e.key==="Enter"||e.key==="="){e.preventDefault();await commitCalculation();}
 });
 
 angleBtn.textContent = angleMode === "deg" ? "Deg" : "Rad";
@@ -1149,7 +1272,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.11.1 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.12.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });

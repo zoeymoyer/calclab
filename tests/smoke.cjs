@@ -68,7 +68,7 @@ async function test(engine, name) {
       assert.ok(await menu.locator('[data-menu-extra="custom"]').isVisible());
       assert.equal(await page.locator('[data-menu-extra="custom"]').evaluate(e=>getComputedStyle(e).outlineStyle),"none","default focus ring");
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
-      assert.match(await page.locator(".settings-version").innerText(),/V0.11.1/);
+      assert.match(await page.locator(".settings-version").innerText(),/V0.12.0/);
       assert.ok(await page.locator("#closeSettingsBtn svg").evaluate(e=>{const a=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<1;}),"settings close icon not centered");
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.evaluate(()=>anyOverlayOpen())));
@@ -268,6 +268,31 @@ async function test(engine, name) {
       assert.ok(size.scroll<=size.height+1,"page scrolls");
       const values=await page.evaluate(()=>["0.1+0.2","100+20%","100-20%","100*20%","100/20%","(6+9)/2+1.5*4","2^3^2","-2^2","500+10%+20%"].map(e=>evaluateExpression(e)));
       [0.3,120,80,20,500,13.5,512,-4,660].forEach((v,i)=>assert.ok(Math.abs(values[i]-v)<1e-9,`math ${i}`));
+      // Exact decimal intermediates and cancellation, with unchanged calculator-percent semantics.
+      assert.deepEqual(await page.evaluate(()=>["0.1+0.2","0.3-0.1","1/3*3","100000000000000+0.01-100000000000000","0.1*0.2","100+20%","2^3^2"].map(e=>evaluateExpression(e))),[0.3,0.2,1,0.01,0.02,120,512]);
+      assert.equal(await page.evaluate(()=>normalizePaste("1,250\n3,680\t4,520").value),9450);
+      assert.equal(await page.evaluate(()=>normalizePaste("（1，250＋２）÷２").value),626);
+      assert.equal(await page.evaluate(()=>normalizePaste("10%\n20%").value),0.3);
+      assert.equal(await page.evaluate(()=>normalizePaste(".5 + 1.").value),1.5);
+      assert.ok(await page.evaluate(()=>["1,2","12元+3","1 2","1/0","2+","1\n标题","10%\n2"].every(s=>{try{normalizePaste(s);return false;}catch{return true;}})));
+      if(width===390){
+        await page.evaluate(()=>{setExpression("");undoEdits.length=0;redoEdits.length=0;});
+        await press('[data-insert="7"]');await press('[data-insert="8"]');
+        await press('[data-action="clear"]');assert.equal(await page.locator("#liveResult").innerText(),"0");
+        await page.evaluate(()=>undoCalc());assert.equal(await page.locator("#liveResult").innerText(),"78");
+        await page.evaluate(()=>redoCalc());assert.equal(await page.locator("#liveResult").innerText(),"0");
+        await page.evaluate(()=>undoCalc());await press('[data-insert="9"]');assert.equal(await page.evaluate(()=>redoEdits.length),0);
+        // Tap must not copy or open context; long press opens it without changing the expression.
+        await press("#liveResult");assert.ok(!(await page.locator("#calcContext").isVisible()));
+        await page.locator("#liveResult").dispatchEvent("pointerdown",{button:0,isPrimary:true,pointerId:19,pointerType:"touch",clientX:100,clientY:300});
+        await page.locator("#calcContext").waitFor({state:"visible"});await page.evaluate(()=>document.dispatchEvent(new PointerEvent("pointerup",{pointerId:19})));
+        await page.locator('[data-calc-command="undo"]').click();assert.equal(await page.locator("#liveResult").innerText(),"78");
+        await page.evaluate(()=>pasteCalculation("1,250\n3,680\t4,520"));assert.equal(await page.locator("#liveResult").innerText(),"9,450");
+        await page.evaluate(()=>undoCalc());assert.equal(await page.locator("#liveResult").innerText(),"78");
+        await page.evaluate(()=>{openPasteDialog();});await page.locator("#pasteText").fill("5*6");
+        await page.locator("#applyPaste").click();assert.equal(await page.locator("#liveResult").innerText(),"30");
+        await page.evaluate(()=>setExpression(""));
+      }
       if(width===390){
         // Reproduce incomplete bracket editing and stale live values from iPhone.
         await page.evaluate(()=>{setExpression("(5+)÷4");selectToken(3);});
@@ -300,6 +325,7 @@ async function test(engine, name) {
         assert.equal(await page.evaluate(async()=> (await getHistory()).length),1);
         await page.reload();
         await page.waitForFunction(async()=> (await getHistory()).length===1);
+        assert.equal(await page.locator("#fullHistoryContent .history-row").count(),0,"hidden full history must not render at mobile launch");
         if(name==="chromium"){
           await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:15000});
           await context.setOffline(true);
