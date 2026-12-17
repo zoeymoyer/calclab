@@ -1,7 +1,32 @@
-/* V0.11.0: browser-owned top layer and focus. No shadow overlay stack. */
+/* V0.11.1: browser-owned top layer and focus. No shadow overlay stack. */
 const motionAllowed=()=>!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const supportsPopover=typeof HTMLElement.prototype.showPopover==="function";
 const popupIds=["functionMenu","sheetMoreMenu"];
+// The first focus target is neutral, not a destructive action or an editable field.
+function focusPanel(panel){panel.querySelector(":scope > .panel-focus")?.focus({preventScroll:true});}
+document.documentElement.dataset.inputMode="pointer";
+document.addEventListener("pointerdown",()=>{document.documentElement.dataset.inputMode="pointer";},true);
+document.addEventListener("keydown",e=>{if(e.key==="Tab"||e.key.startsWith("Arrow"))document.documentElement.dataset.inputMode="keyboard";},true);
+function isNativeEditor(el){return !!el?.matches?.('#extraFields input:not([type=hidden]),#extraFields textarea,#extraFields select');}
+function releaseNativeEditor(panel=document.getElementById("extraDialog")){
+    const el=document.activeElement;
+    if(!isNativeEditor(el)||!panel.contains(el))return false;
+    el.blur();
+    if(panel.open)focusPanel(panel);
+    return true;
+}
+function closeToolSheet(){
+    const panel=document.getElementById("extraDialog");
+    if(!panel.open)return;
+    releaseNativeEditor(panel);
+    setSheetMore(false);
+    panel.close();
+    queueViewportSync();
+}
+function sheetScale(y){return 1-Math.min(.045,Math.abs(y)*.00024);}
+function setSheetOffset(panel,y){panel.style.translate="0 "+y+"px";panel.style.scale=motionAllowed()?sheetScale(y)+" 1":"";}
+function resetSheetOffset(panel){panel.style.translate="";panel.style.scale="";}
+
 function isPopupOpen(panel){return supportsPopover?panel.matches(":popover-open"):panel.open;}
 function openPopup(panel,trigger){
     if(isPopupOpen(panel))return;
@@ -18,6 +43,7 @@ function bindPopup(panel,trigger,prepare){
     const sync=open=>trigger.setAttribute("aria-expanded",String(open));
     if(supportsPopover){
         panel.addEventListener("beforetoggle",e=>sync(e.newState==="open"));
+        panel.addEventListener("toggle",()=>{if(isPopupOpen(panel)&&panel.contains(document.activeElement)&&document.activeElement.matches("button")&&document.documentElement.dataset.inputMode==="pointer")focusPanel(panel);});
         trigger.addEventListener("click",()=>{if(!isPopupOpen(panel))prepare();});
     }else{
         trigger.removeAttribute("popovertarget");
@@ -53,7 +79,7 @@ for(const panel of document.querySelectorAll("dialog[data-overlay]")){
     let outsideDown=false;
     panel.addEventListener("pointerdown",e=>{outsideDown=e.target===panel&&outsidePanel(panel,e);});
     panel.addEventListener("click",e=>{
-        if(outsideDown&&panel.open&&e.target===panel&&outsidePanel(panel,e)){e.preventDefault();panel.close();}
+        if(outsideDown&&panel.open&&e.target===panel&&outsidePanel(panel,e)){e.preventDefault();if(panel.id==="extraDialog")closeToolSheet();else panel.close();}
         outsideDown=false;
     });
 }
@@ -64,6 +90,7 @@ function animateGesture(el,from,to,{duration=260}={}){
     const frame=m=>{
         const f={};
         if("y" in m)f.translate="0 "+m.y+"px";
+        if("sx" in m)f.scale=m.sx+" 1";
         if("height" in m)f.height=Math.max(0,m.height)+"px";
         if("pad" in m)f.paddingTop=Math.max(0,m.pad)+"px";
         if("opacity" in m)f.opacity=m.opacity;
@@ -670,10 +697,10 @@ document.querySelectorAll("[data-action]").forEach(b => b.addEventListener("clic
 }));
 
 resultEl.addEventListener("click", async () => { try { await navigator.clipboard.writeText(resultEl.textContent); showTransient("已复制结果"); } catch { showTransient("当前环境无法复制"); } });
-document.getElementById("openHistoryBtn").addEventListener("click", () => historyDialog.showModal());
+document.getElementById("openHistoryBtn").addEventListener("click", () => {historyDialog.showModal();focusPanel(historyDialog);});
 
 document.getElementById("closeHistoryBtn").addEventListener("click", () => historyDialog.close());
-document.getElementById("clearHistoryBtn").addEventListener("click", e => {e.stopPropagation();confirmDialog.showModal();});
+document.getElementById("clearHistoryBtn").addEventListener("click", e => {e.stopPropagation();confirmDialog.showModal();focusPanel(confirmDialog);});
 document.getElementById("cancelClearBtn").addEventListener("click", e => {e.stopPropagation();confirmDialog.close();});
 document.getElementById("confirmClearBtn").addEventListener("click", async e => {e.stopPropagation();if(!confirmDialog.open)return;const b=e.currentTarget;if(b.disabled)return;b.disabled=true;try{await clearHistory();}catch{showTransient("清空失败");}finally{b.disabled=false;confirmDialog.close();}});
 
@@ -819,6 +846,7 @@ function keepToolRowVisible(inp){
 }
 function focusToolInput(inp){
     if(!extraDialog.open||!inp.isConnected)return;
+    releaseNativeEditor(extraDialog);
     if(activeToolInput!==inp){activeToolInput=inp;replaceToolInput=true;}
     extraFields.querySelectorAll(".sheet-row.active").forEach(x=>x.classList.remove("active"));
     inp.closest(".sheet-row").classList.add("active");
@@ -836,6 +864,7 @@ let unitKind="length",unitSource="km",unitRaw="1";
 const unitSessions=new Map();
 
 function positionMoreMenu(){
+    releaseNativeEditor(extraDialog);
     const r=extraMore.getBoundingClientRect();
     sheetMoreMenu.style.setProperty("--more-right",Math.max(8,innerWidth-r.right)+"px");
     sheetMoreMenu.style.setProperty("--more-top",Math.max(8,r.bottom+7)+"px");
@@ -848,7 +877,9 @@ function setSheetMore(open){
 bindPopup(sheetMoreMenu,extraMore,positionMoreMenu);
 extraDialog.addEventListener("cancel",e=>{
     if(isPopupOpen(sheetMoreMenu)){e.preventDefault();closePopup(sheetMoreMenu);}
+    else if(releaseNativeEditor(extraDialog)){e.preventDefault();queueViewportSync();}
     else if(!toolKeyboard.hidden){e.preventDefault();closeToolKeyboard();}
+    else{e.preventDefault();closeToolSheet();}
 });
 function renderUnitTabs(){
     unitTabs.replaceChildren(...unitCategories.map(([id,name])=>{
@@ -939,20 +970,20 @@ function openExtra(key,values,profileId=null){
         lifeActiveId=profileId;
         if(profileId)settings.setItem(LIFE_SELECTED_KEY,profileId);
     }
-    const cfg=extraConfig[key];if(!cfg)return;activeExtra=key;closeToolKeyboard();setSheetMore(false);document.getElementById("toolSupplement").hidden=true;document.getElementById("toolSupplement").replaceChildren();
+    const cfg=extraConfig[key];if(!cfg)return;releaseNativeEditor(extraDialog);activeExtra=key;closeToolKeyboard();setSheetMore(false);document.getElementById("toolSupplement").hidden=true;document.getElementById("toolSupplement").replaceChildren();
     extraDialog.classList.toggle("unit-sheet",key==="unit");unitTabs.hidden=key!=="unit";
     document.getElementById("extraTitle").textContent=cfg.title;document.getElementById("extraHint").textContent=cfg.hint;extraFields.replaceChildren();extraStatus.textContent="";
     if(key==="unit"){
         unitSessions.clear();
         unitKind=units[values?.[0]]?values[0]:"length";unitSource=units[unitKind].some(x=>x[0]===values?.[2])?values[2]:units[unitKind][0][0];unitRaw=String(values?.[1]??1);
-        if(!extraDialog.open)extraDialog.showModal();renderUnitTabs();renderUnitRows(false);extraDialog.querySelector(".sheet-body").scrollTop=0;return;
+        if(!extraDialog.open){extraDialog.showModal();focusPanel(extraDialog);}renderUnitTabs();renderUnitRows(false);extraDialog.querySelector(".sheet-body").scrollTop=0;return;
     }
     cfg.fields.forEach((field,i)=>{
         const row=document.createElement("div");row.className="sheet-row";const label=document.createElement("span");label.className="sheet-label";label.textContent=field.label;row.append(label);
         const control=document.createElement("span");control.className="sheet-control";
         const inp=document.createElement(field.type==="number"?"button":field.type==="select"?"select":"input");inp.dataset.field=String(i);inp.setAttribute("aria-label",field.label);
         if(field.type==="select"){for(const [value,name] of field.options)inp.add(new Option(name,value));}
-        else if(field.type==="number"){inp.type="button";inp.className="sheet-number";inp.addEventListener("click",()=>focusToolInput(inp));}else{inp.type=["date","time"].includes(field.type)?field.type:"text";inp.addEventListener("focus",closeToolKeyboard);}
+        else if(field.type==="number"){inp.type="button";inp.className="sheet-number";inp.addEventListener("click",()=>focusToolInput(inp));}else{inp.type=["date","time"].includes(field.type)?field.type:"text";inp.addEventListener("focus",closeToolKeyboard);if(inp.type==="text"){inp.enterKeyHint="done";inp.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing&&e.keyCode!==229){e.preventDefault();releaseNativeEditor(extraDialog);queueViewportSync();}});}}
         inp.value=values?.[i]??(typeof field.value==="function"?field.value():field.value);
         if(field.type==="number")renderToolNumber(inp);
         // input and change can both report the same value; a blur must not destroy
@@ -972,7 +1003,7 @@ function openExtra(key,values,profileId=null){
     if(key==="life"){const nameRow=extraFields.querySelector('[data-field="2"]')?.closest(".sheet-row");if(nameRow)extraFields.prepend(nameRow);}
     if(key==="metric")updateMetricFields();
     if(key==="countdown")updateCountdownFields();
-    if(!extraDialog.open)extraDialog.showModal();
+    if(!extraDialog.open){extraDialog.showModal();focusPanel(extraDialog);}
     extraDialog.querySelector(".sheet-body").scrollTop=0;calcExtra();
 }
 function calcExtra(){
@@ -998,7 +1029,7 @@ function toolKey(k){
 }
 toolKeyboard.querySelectorAll("[data-tool-key]").forEach(b=>b.addEventListener("click",()=>toolKey(b.dataset.toolKey)));
 extraDialog.addEventListener("keydown",e=>{if(!activeToolInput||e.ctrlKey||e.metaKey||e.altKey)return;const key=e.key==="Backspace"?"←":e.key==="Enter"?"完成":e.key==="-"?"+/-":e.key==="Delete"?"C":e.key;if(/^[0-9.]$/.test(key)||["←","完成","+/-","C"].includes(key)){e.preventDefault();toolKey(key);}});
-extraDialog.addEventListener("close",()=>{if(extraDialog.open)return;closeToolKeyboard();setSheetMore(false);extraDialog.style.translate="";if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}sheetDrag=null;});
+extraDialog.addEventListener("close",()=>{if(extraDialog.open)return;releaseNativeEditor(extraDialog);closeToolKeyboard();setSheetMore(false);resetSheetOffset(extraDialog);if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}sheetDrag=null;queueViewportSync();});
 /* Direct manipulation: no easing while the finger is moving. */
 const sheetHandle=extraDialog.querySelector(".sheet-handle"),sheetHead=extraDialog.querySelector(".sheet-head");
 let sheetDrag=null,suppressHandleClick=false,sheetRestore=null;
@@ -1016,7 +1047,7 @@ function moveSheetDrag(e){
     const now=performance.now(),dy=e.clientY-sheetDrag.y,dt=Math.max(1,now-sheetDrag.lastT);
     sheetDrag.velocity=.35*sheetDrag.velocity+.65*(e.clientY-sheetDrag.lastY)/dt;sheetDrag.lastY=e.clientY;sheetDrag.lastT=now;
     sheetDrag.offset=dy>=0?Math.min(dy,extraDialog.offsetHeight):rubberDistance(dy,60);
-    if(Math.abs(dy)>3)extraDialog.style.translate="0 "+sheetDrag.offset+"px";
+    if(Math.abs(dy)>3)setSheetOffset(extraDialog,sheetDrag.offset);
 }
 function finishSheetDrag(e){
     if(sheetDrag?.id!==e.pointerId)return;
@@ -1024,19 +1055,18 @@ function finishSheetDrag(e){
     const v=performance.now()-lastT>90?0:velocity;
     if(e.type==="pointerup"&&(offset>90||offset>25&&v>.55)){
         suppressHandleClick=true;
-        // overlaySync reads the live drag position before running its spring.
-        extraDialog.close();extraDialog.style.translate="";
+        closeToolSheet();resetSheetOffset(extraDialog);
     }else{
-        extraDialog.style.translate="";
-        if(Math.abs(offset)>3){suppressHandleClick=true;sheetRestore=animateGesture(extraDialog,{y:offset},{y:0},{duration:280});}
+        resetSheetOffset(extraDialog);
+        if(Math.abs(offset)>3){suppressHandleClick=true;sheetRestore=animateGesture(extraDialog,{y:offset,sx:sheetScale(offset)},{y:0,sx:1},{duration:280});}
     }
 }
 for(const target of [sheetHandle,sheetHead]){
     target.addEventListener("pointerdown",beginSheetDrag);target.addEventListener("pointermove",moveSheetDrag);
     target.addEventListener("pointerup",finishSheetDrag);target.addEventListener("pointercancel",finishSheetDrag);
 }
-sheetHandle.addEventListener("click",()=>{if(!suppressHandleClick)extraDialog.close();suppressHandleClick=false;});
-extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")&&activeToolInput)closeToolKeyboard();});
+sheetHandle.addEventListener("click",()=>{if(!suppressHandleClick)closeToolSheet();suppressHandleClick=false;});
+extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")){releaseNativeEditor(extraDialog);if(activeToolInput)closeToolKeyboard();}});
 
 document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){saveCountdown(r.values);renderToolSupplement(r.values);extraStatus.textContent="倒计时已保存";return;}if(activeExtra==="life"){persistLifeResult(r);return;}await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch(e){extraStatus.textContent=activeExtra==="life"?e.message:"历史保存失败";}};
 document.getElementById("extraCopy").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
@@ -1116,7 +1146,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.11.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.11.1 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1127,7 +1157,7 @@ settingsTrigger.addEventListener("click",()=>{
     const r=functionMenu.getBoundingClientRect();
     settingsMenu.style.setProperty("--settings-top",Math.max(12,r.top)+"px");
     settingsMenu.style.setProperty("--menu-right",Math.max(8,innerWidth-r.right)+"px");
-    closePopup(functionMenu);settingsMenu.showModal();settingsTrigger.setAttribute("aria-expanded","true");
+    closePopup(functionMenu);settingsMenu.showModal();focusPanel(settingsMenu);settingsTrigger.setAttribute("aria-expanded","true");
 });
 settingsMenu.addEventListener("close",()=>settingsTrigger.setAttribute("aria-expanded",String(settingsMenu.open)));
 document.getElementById("closeSettingsBtn").addEventListener("click",()=>settingsMenu.close());
@@ -1275,13 +1305,13 @@ function holdMove(e){
         bodyHold.dragging=true;if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}unitSwipe=null;
     }
     if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();
-    bodyHold.offset=Math.max(0,Math.min(dy,extraDialog.offsetHeight));extraDialog.style.translate="0 "+bodyHold.offset+"px";
+    bodyHold.offset=Math.max(0,Math.min(dy,extraDialog.offsetHeight));setSheetOffset(extraDialog,bodyHold.offset);
 }
 function holdEnd(e){
     if(!bodyHold)return;const h=bodyHold;bodyHold=null;if(!h.dragging)return;
     e.stopImmediatePropagation();bodyBlockUntil=performance.now()+500;
-    if(!e.type.includes("cancel")&&h.offset>90){extraDialog.close();extraDialog.style.translate="";}
-    else{extraDialog.style.translate="";sheetRestore=animateGesture(extraDialog,{y:h.offset},{y:0},{duration:280});}
+    if(!e.type.includes("cancel")&&h.offset>90){closeToolSheet();resetSheetOffset(extraDialog);}
+    else{resetSheetOffset(extraDialog);sheetRestore=animateGesture(extraDialog,{y:h.offset,sx:sheetScale(h.offset)},{y:0,sx:1},{duration:280});}
 }
 sheetBody.addEventListener("touchstart",holdStart,{capture:true,passive:true});
 sheetBody.addEventListener("touchmove",holdMove,{capture:true,passive:false});

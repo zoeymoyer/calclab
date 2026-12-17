@@ -66,8 +66,11 @@ async function test(engine, name) {
       await functionButton.click();
       assert.equal(await menu.locator(".function-menu-top > button").count(),2);
       assert.ok(await menu.locator('[data-menu-extra="custom"]').isVisible());
+      assert.equal(await page.locator('[data-menu-extra="custom"]').evaluate(e=>getComputedStyle(e).outlineStyle),"none","default focus ring");
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
-      assert.match(await page.locator(".settings-version").innerText(),/V0.11.0/);
+      assert.match(await page.locator(".settings-version").innerText(),/V0.11.1/);
+      assert.ok(await page.locator("#closeSettingsBtn svg").evaluate(e=>{const a=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<1;}),"settings close icon not centered");
+      assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.evaluate(()=>anyOverlayOpen())));
       const centered=await page.locator(".keypad .number-key .key-glyph").evaluateAll(es=>es.every(e=>{const a=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<2;}));
       assert.ok(centered,"key glyph not centered");
@@ -199,6 +202,7 @@ async function test(engine, name) {
       assert.equal(await page.locator('[data-unit="f"]').innerText(),"86");
       assert.equal(await page.locator('[data-unit="k"]').innerText(),"303.15");
       await page.locator("#extraMore").click();assert.ok(await page.evaluate(()=>sheetMoreMenu.matches(":popover-open")));assert.ok(await page.locator("#sheetMoreMenu").isVisible());
+      assert.equal(await page.locator("#extraSave").evaluate(e=>getComputedStyle(e).outlineStyle),"none","more menu default focus ring");
       const outsideField=page.locator('[data-unit="c"]'),fieldBox=await outsideField.boundingBox(),moreBox=await page.locator("#sheetMoreMenu").boundingBox();
       const outsideY=fieldBox.y+fieldBox.height/2;
       // Close from the left side of the tool, outside the top-layer menu even on short phones.
@@ -307,6 +311,20 @@ async function test(engine, name) {
       }
       if(width===390){
         // Motion-enabled regression: close/reopen quickly and ensure no ghost overlay or input lock.
+        // Native text editor lifecycle (OS keyboard chrome itself requires a real iPhone).
+        await functionButton.click();await page.locator('[data-menu-extra="life"]').click();
+        const nameField=page.locator('#extraFields [data-field="2"]');
+        await nameField.fill("键盘回归");await nameField.focus();
+        assert.ok(await page.evaluate(()=>isNativeEditor(document.activeElement)));
+        await nameField.press("Enter");
+        assert.ok(await page.evaluate(()=>!isNativeEditor(document.activeElement)));
+        assert.equal(await nameField.inputValue(),"键盘回归");
+        await nameField.focus();
+        await page.evaluate(()=>closeToolSheet());
+        assert.ok(await page.evaluate(()=>!isNativeEditor(document.activeElement)&&!extraDialog.open));
+        await functionButton.click();await page.locator('[data-menu-extra="life"]').click();
+        assert.ok(await page.evaluate(()=>!isNativeEditor(document.activeElement)));
+        await page.locator(".sheet-handle").click();
         await page.emulateMedia({reducedMotion:"no-preference"});
         await page.locator("#openFunctionMenu").click();
         await page.locator("#openSettingsBtn").click();
@@ -341,6 +359,7 @@ async function test(engine, name) {
         const drag=await page.locator(".sheet-handle").boundingBox();
         await page.mouse.move(drag.x+drag.width/2,drag.y+drag.height/2);await page.mouse.down();await page.mouse.move(drag.x+drag.width/2,drag.y+drag.height/2+16,{steps:4});
         const following=await page.locator("#extraDialog").evaluate(e=>parseFloat(getComputedStyle(e).translate.split(" ")[1]));assert.ok(following>=12&&following<=20,"sheet not tracking finger");
+        assert.ok(await page.locator("#extraDialog").evaluate(e=>{const s=parseFloat(e.style.scale);return s<1&&s>.95;}),"sheet width does not track drag");
         await page.mouse.up();await page.waitForFunction(()=>!sheetRestore||sheetRestore.playState==="finished");assert.ok(await page.locator("#extraDialog").isVisible(),"small drag dismissed sheet");
         await page.mouse.move(drag.x+drag.width/2,drag.y+drag.height/2);await page.mouse.down();
         await page.mouse.move(drag.x+drag.width/2,drag.y+drag.height/2+120,{steps:8});await page.mouse.up();

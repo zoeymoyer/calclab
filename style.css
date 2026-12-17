@@ -627,3 +627,32 @@ dialog[data-overlay][open]{display:block;}
 }
 /* Native form controls keep their own system-rendered menus. */
 .sheet-control select,.sheet-control input[type=date],.sheet-control input[type=time]{color-scheme:dark;}
+
+/* V0.11.1: neutral initial focus, optical close icon, width-only glass motion. */
+.panel-focus{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;pointer-events:none;outline:none!important;}
+:root[data-input-mode=pointer] dialog button:focus{outline:none!important;}
+:root[data-input-mode=pointer] #functionMenu button:focus:not(:active),:root[data-input-mode=pointer] #sheetMoreMenu button:focus:not(:active){background:transparent;}
+:root[data-input-mode=keyboard] dialog button:focus-visible{outline:2px solid #ffffff66;outline-offset:-2px;}
+#settingsMenu .settings-heading{align-items:center;flex-shrink:0;min-height:44px;box-sizing:border-box;}
+#settingsMenu #closeSettingsBtn{display:grid;place-items:center;flex:none;width:30px;height:30px;min-width:30px;min-height:30px;line-height:1;padding:0;margin:0;border-radius:50%;box-sizing:border-box;}
+#closeSettingsBtn svg{display:block;width:19px;height:19px;pointer-events:none;}
+#extraDialog{transform-origin:center top;}
+@keyframes nativeGlassIn{from{opacity:0;scale:.95 .985;}to{opacity:1;scale:1;}}
+@keyframes nativeSheetIn{from{opacity:.65;scale:.965 1;}to{opacity:1;scale:1;}}
+@media(prefers-reduced-motion:no-preference){
+  #settingsMenu[open],#historyDialog[open],#confirmDialog[open],#functionMenu[open],#sheetMoreMenu[open]{animation-duration:230ms;}
+  #extraDialog[open]{animation-duration:230ms;}
+  @supports selector(:popover-open){#functionMenu:popover-open,#sheetMoreMenu:popover-open{animation-duration:230ms;}}
+}
+/* Modern engines can keep the top layer for the short exit; older WebKit
+   retains the native immediate close rather than introducing another JS overlay. */
+@supports (transition-behavior:allow-discrete) and (overlay:auto){
+ @media(prefers-reduced-motion:no-preference){
+  #functionMenu,#settingsMenu,#historyDialog,#confirmDialog,#extraDialog,#sheetMoreMenu{scale:.96 1;opacity:0;transition:scale 180ms cubic-bezier(.2,.7,.25,1),opacity 160ms ease,display 180ms allow-discrete,overlay 180ms allow-discrete;}
+  #functionMenu[open],#settingsMenu[open],#historyDialog[open],#confirmDialog[open],#extraDialog[open],#sheetMoreMenu[open],#functionMenu:popover-open,#sheetMoreMenu:popover-open{scale:1;opacity:1;animation:none;}
+  @starting-style{#functionMenu[open],#settingsMenu[open],#historyDialog[open],#confirmDialog[open],#extraDialog[open],#sheetMoreMenu[open],#functionMenu:popover-open,#sheetMoreMenu:popover-open{scale:.96 1;opacity:0;}}
+  dialog[data-overlay]:not([open]):not(:popover-open),#sheetMoreMenu:not([open]):not(:popover-open){pointer-events:none;}
+  /* Direct drag uses the finger position rather than a delayed transition. */
+  #extraDialog[style*="translate"]{transition-property:opacity,display,overlay;}
+ }
+}
