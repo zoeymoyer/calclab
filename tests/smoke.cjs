@@ -198,9 +198,13 @@ async function test(engine, name) {
       for(const k of ["3","0"])await page.locator('[data-tool-key="'+k+'"]').click();
       assert.equal(await page.locator('[data-unit="f"]').innerText(),"86");
       assert.equal(await page.locator('[data-unit="k"]').innerText(),"303.15");
-      await page.locator("#extraMore").click();assert.ok(await page.locator("#sheetMoreMenu").isVisible());
-      const outsideField=page.locator('[data-unit="c"]'),fieldBox=await outsideField.boundingBox();
-      await page.mouse.click(fieldBox.x+fieldBox.width/2,fieldBox.y+fieldBox.height/2);
+      await page.locator("#extraMore").click();assert.ok(await page.evaluate(()=>sheetMoreMenu.matches(":popover-open")));assert.ok(await page.locator("#sheetMoreMenu").isVisible());
+      const outsideField=page.locator('[data-unit="c"]'),fieldBox=await outsideField.boundingBox(),moreBox=await page.locator("#sheetMoreMenu").boundingBox();
+      const outsideY=fieldBox.y+fieldBox.height/2;
+      // Close from the left side of the tool, outside the top-layer menu even on short phones.
+      const titleBox=await page.locator("#extraTitle").boundingBox();
+      assert.ok(titleBox.x<moreBox.x||titleBox.y<moreBox.y);
+      await page.mouse.click(titleBox.x+5,titleBox.y+titleBox.height/2);
       assert.ok(!(await page.locator("#sheetMoreMenu").isVisible()));assert.ok(await page.locator("#extraDialog").isVisible());
       await page.locator("#extraMore").click();await page.locator("#extraMore").click();
       await page.locator(".sheet-handle").click();
