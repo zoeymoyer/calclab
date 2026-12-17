@@ -68,7 +68,7 @@ async function test(engine, name) {
       assert.ok(await menu.locator('[data-menu-extra="custom"]').isVisible());
       assert.equal(await page.locator('[data-menu-extra="custom"]').evaluate(e=>getComputedStyle(e).outlineStyle),"none","default focus ring");
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
-      assert.match(await page.locator(".settings-version").innerText(),/V0.14.1/);
+      assert.match(await page.locator(".settings-version").innerText(),/V0.14.2/);
       assert.ok(await page.locator("#closeSettingsBtn svg").evaluate(e=>{const a=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<1;}),"settings close icon not centered");
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.evaluate(()=>anyOverlayOpen())));
@@ -143,6 +143,18 @@ async function test(engine, name) {
       }
       await press('[data-action="clear"]');
       await page.evaluate(()=>clearHistory());
+      if(mobile){
+        const layout=await page.evaluate(async()=>{await historyTransaction(store=>{store.add({type:"basic",expression:"1+1",result:"2",rawResult:2,createdAt:Date.now()});store.add({type:"basic",expression:"2+2",result:"4",rawResult:4,createdAt:Date.now()});});await refreshHistory();await new Promise(requestAnimationFrame);const a=document.querySelector(".recent-stack").getBoundingClientRect(),b=recentHistoryEl.getBoundingClientRect(),g=document.querySelector(".recent-group-label");return {offset:a.top-b.top,rows:recentHistoryEl.querySelectorAll(".recent-row").length,color:getComputedStyle(g).color,line:getComputedStyle(g,"::after").height};});
+        assert.ok(layout.offset>=0&&layout.offset<16&&layout.rows===2&&layout.color==="rgb(255, 159, 10)"&&layout.line==="1px","home history does not start at top");
+        await page.evaluate(async()=>{await historyTransaction(store=>{for(let i=0;i<26;i++)store.add({type:"basic",expression:i+"+1",result:String(i+1),rawResult:i+1,createdAt:Date.now()});});await refreshHistory();await new Promise(requestAnimationFrame);});
+        assert.equal(await page.locator(".recent-row").count(),24);
+        const bounds=await page.locator(".keypad").boundingBox();
+        assert.ok(await page.evaluate(()=>recentHistoryEl.scrollHeight>recentHistoryEl.clientHeight),"home history is not scrollable");
+        await page.evaluate(()=>loadOlderRecent());await page.waitForFunction(()=>document.querySelectorAll(".recent-row").length===28);
+        const after=await page.locator(".keypad").boundingBox();
+        assert.ok(Math.abs(after.y-bounds.y)<2&&Math.abs(after.height-bounds.height)<2,"history load moved keypad");
+        await page.evaluate(()=>{recentLimit=RECENT_PAGE_SIZE;return clearHistory();});
+      }
       await press("#openFunctionMenu");assert.ok(await menu.isVisible());
       if(mobile)await page.touchscreen.tap(3,3);else await page.mouse.click(3,3);await menu.waitFor({state:"hidden"});
       await functionButton.click();
@@ -174,6 +186,7 @@ async function test(engine, name) {
         assert.deepEqual(await page.evaluate(()=>readToolPrefs().favorites),["gap","metric"]);
         await page.locator(".sheet-handle").click();await functionButton.click();
         assert.deepEqual(await page.locator(".quick-section").first().locator("[data-quick-key]").evaluateAll(es=>es.map(e=>e.dataset.quickKey)),["gap","metric"]);
+        assert.ok(await page.evaluate(()=>{const old=readToolPrefs(),keys=toolCatalog().map(t=>t.key);try{localWrite(TOOL_PREFS_KEY,{favorites:keys.slice(0,5),recent:keys.slice(5,10),chronological:keys.slice(5,10),manualRecent:false});renderToolQuickAccess();const sizes=[...document.querySelectorAll(".quick-section")].map(e=>e.querySelectorAll(".quick-tool").length);return sizes.every(n=>n===3)&&readToolPrefs().favorites.length===5&&readToolPrefs().recent.length===5;}finally{localWrite(TOOL_PREFS_KEY,old);renderToolQuickAccess();}}),"shortcut cap must not erase saved preferences");
         // Actual text geometry, not just visible buttons: catch inherited 25px icon width.
         assert.ok(await page.evaluate(()=>[...document.querySelectorAll(".quick-tool-label")].every(e=>{
           const r=e.getBoundingClientRect(),cs=getComputedStyle(e),normal=getComputedStyle(document.querySelector('.function-items [data-menu-extra="gap"]'));
@@ -465,7 +478,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0.14.1/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0.14.2/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());
@@ -480,7 +493,7 @@ async function test(engine, name) {
         await page.locator("#historySearch").fill("987+13");
         await page.waitForFunction(()=>document.querySelectorAll("#fullHistoryContent .managed-history-row").length===1);
         assert.equal(await page.locator("#historySizePreview").count(),0);
-        assert.ok(await page.evaluate(()=>{const row=document.querySelector(".managed-history-row"),a=row.querySelector(".history-expression"),b=row.querySelector(".history-result"),actions=row.querySelector(".history-row-actions");return getComputedStyle(a).textOverflow==="ellipsis"&&getComputedStyle(b).whiteSpace==="nowrap"&&actions.parentElement===b.parentElement&&row.getBoundingClientRect().height<80;}),"history row not compact");
+        assert.ok(await page.evaluate(()=>{const row=document.querySelector(".managed-history-row"),a=row.querySelector(".history-expression"),b=row.querySelector(".history-result"),actions=row.querySelector(".history-row-actions");return getComputedStyle(a).textOverflow==="ellipsis"&&getComputedStyle(b).whiteSpace==="nowrap"&&a.parentElement===b.parentElement&&actions.parentElement===row.querySelector(".history-time").parentElement&&b.getBoundingClientRect().top<a.getBoundingClientRect().top&&actions.getBoundingClientRect().top<row.querySelector(".history-time").getBoundingClientRect().top&&row.getBoundingClientRect().height<80;}),"history row not compact");
         await page.evaluate(async()=>{await addHistory({type:"basic",expression:"12345678901234567890+98765432109876543210",result:"111111111011111111100",createdAt:Date.now()});});
         await page.locator("#historySearch").fill("12345678901234567890");
         await page.waitForFunction(()=>document.querySelectorAll(".managed-history-row").length===1);

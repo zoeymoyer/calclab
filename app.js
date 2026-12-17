@@ -1,4 +1,4 @@
-/* V0.14.1: browser-owned top layer and focus. No shadow overlay stack. */
+/* V0.14.2: browser-owned top layer and focus. No shadow overlay stack. */
 const motionAllowed=()=>!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const supportsPopover=typeof HTMLElement.prototype.showPopover==="function";
 const popupIds=["functionMenu","sheetMoreMenu","calcContext"];
@@ -668,20 +668,34 @@ function historyRow(item, full = false) {
     return row;
 }
 
-function renderRecent(items) {
-    if (!items.length) { recentHistoryEl.innerHTML = '<div class="empty-history">还没有计算历史</div>'; return; }
-    let previousDay=""; const stack=document.createElement("div"); stack.className="recent-stack";
-    items.slice(0,4).reverse().forEach(item => {
+const RECENT_PAGE_SIZE=24;
+let recentLimit=RECENT_PAGE_SIZE,recentHasMore=false,recentLoading=false,recentItems=[],recentLastScroll=0,recentRenderRevision=0;
+function renderRecent(items,preserve=false,hasMore=false) {
+    const revision=++recentRenderRevision,oldHeight=recentHistoryEl.scrollHeight,oldTop=recentHistoryEl.scrollTop;
+    recentItems=items;recentHasMore=hasMore;
+    if(!items.length){recentHistoryEl.innerHTML='<div class="empty-history">还没有计算历史</div>';recentLastScroll=0;return;}
+    const stack=document.createElement("div");stack.className="recent-stack";
+    if(hasMore){const more=document.createElement("button");more.className="recent-load-more";more.type="button";more.textContent="更早记录";more.onclick=()=>loadOlderRecent();stack.append(more);}
+    let previousDay="",section;
+    for(const item of items.slice().reverse()){
         const day=dateGroup(item.createdAt);
-        if(day!==previousDay){const title=document.createElement("div");title.className="recent-group-label";title.textContent=day;stack.append(title);previousDay=day;}
-        const row=document.createElement("div");row.className="recent-row";
-        row.innerHTML='<span class="expr"></span><span class="ans"></span>';
-        row.querySelector(".expr").textContent=historyExpression(item);row.querySelector(".ans").textContent=historyResult(item);
-        row.addEventListener("click",()=>restoreHistory(item));stack.append(row);
-    });
+        if(day!==previousDay){section=document.createElement("section");section.className="recent-day";const title=document.createElement("div");title.className="recent-group-label";title.textContent=day;section.append(title);stack.append(section);previousDay=day;}
+        const row=document.createElement("div");row.className="recent-row";row.innerHTML='<span class="expr"></span><span class="ans"></span>';
+        const expression=historyExpression(item),answer=historyResult(item);
+        row.querySelector(".expr").textContent=expression;row.querySelector(".ans").textContent=answer;
+        row.title=expression+" = "+answer;row.addEventListener("click",()=>restoreHistory(item));section.append(row);
+    }
     recentHistoryEl.replaceChildren(stack);
-    requestAnimationFrame(()=>{recentHistoryEl.scrollTop=recentHistoryEl.scrollHeight;});
+    requestAnimationFrame(()=>{if(revision!==recentRenderRevision)return;recentHistoryEl.scrollTop=preserve?Math.max(0,oldTop+recentHistoryEl.scrollHeight-oldHeight):recentHistoryEl.scrollHeight;recentLastScroll=recentHistoryEl.scrollTop;});
 }
+async function loadOlderRecent(){
+    if(recentLoading||!recentHasMore)return;
+    recentLoading=true;const revision=recentRenderRevision,next=Math.min(MAX_HISTORY,recentLimit+RECENT_PAGE_SIZE);
+    try{const items=await getHistory(Math.min(MAX_HISTORY,next+1));if(revision!==recentRenderRevision)return;recentLimit=next;renderRecent(items.slice(0,next),true,items.length>next);}
+    catch{showTransient("历史读取失败");}
+    finally{recentLoading=false;}
+}
+recentHistoryEl.addEventListener("scroll",()=>{const top=recentHistoryEl.scrollTop;if(top<recentLastScroll&&top<=12&&recentHasMore)loadOlderRecent();recentLastScroll=top;},{passive:true});
 
 function renderFull(items, container, full) {
     if (!items.length) { container.innerHTML = `<div class="empty-history">还没有计算历史</div>`; return; }
@@ -698,8 +712,8 @@ let historyRefreshId=0;
 function desktopHistoryVisible(){return !!desktopHistoryEl.getClientRects().length;}
 async function refreshHistory(){
     const id=++historyRefreshId,full=historyDialog.open,desktop=desktopHistoryVisible();
-    const items=await getHistory(full||desktop?MAX_HISTORY:4);if(id!==historyRefreshId)return;
-    renderRecent(items.slice(0,4));
+    const limit=Math.min(MAX_HISTORY,recentLimit+1),items=await getHistory(full||desktop?MAX_HISTORY:limit);if(id!==historyRefreshId)return;
+    renderRecent(items.slice(0,recentLimit),false,items.length>recentLimit);
     if(desktop)renderFull(items,desktopHistoryEl,false);
     if(full){managedHistory=items;renderManagedHistory();}
     if(full&&navigator.storage?.estimate){try{const {usage=0}=await navigator.storage.estimate();document.getElementById("storageInfo").textContent="本地保存 · 当前站点约 "+(usage/1024/1024<.1?"<0.1":(usage/1024/1024).toFixed(1))+" MB · 自动保留最近 1000 条";}catch{}}
@@ -1328,7 +1342,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.14.1 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.14.2 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1531,7 +1545,7 @@ function launchTool(key){closePopup(functionMenu);if(key==="custom")openFormulaL
 function renderToolQuickAccess(){
     const root=document.getElementById("toolQuickAccess"),cat=toolCatalog(),p=readToolPrefs();root.replaceChildren();
     const head=uiEl("div","quick-head");head.append(uiEl("span","","快捷工具"),uiButton("管理","quick-manage",()=>{closePopup(functionMenu);openToolManager();},"管理收藏和最近使用"));root.append(head);
-    for(const [label,keys] of [["收藏工具",p.favorites],["最近使用",p.recent.filter(k=>!p.favorites.includes(k))]]){
+    for(const [label,keys] of [["收藏工具",p.favorites.slice(0,3)],["最近使用",p.recent.filter(k=>!p.favorites.includes(k)).slice(0,3)]]){
         const group=uiEl("div","quick-section");group.append(uiEl("div","quick-label",label));
         if(!keys.length)group.append(uiEl("div","quick-empty",label==="收藏工具"?"在管理中添加常用工具":"使用工具后自动记录"));
         for(const k of keys){const t=cat.find(x=>x.key===k);if(!t)continue;const b=uiButton("","quick-tool",()=>launchTool(k));b.dataset.quickKey=k;if(t.icon)b.append(t.icon.cloneNode(true));b.append(uiEl("span","quick-tool-label",t.label));group.append(b);}
@@ -1703,7 +1717,7 @@ document.getElementById("closeFormulaHistory").onclick=()=>{formulaHistorySearch
 formulaHistorySearch.oninput=()=>{formulaHistoryLimit=50;renderFormulaHistory();};
 formulaHistoryDialog.addEventListener("close",()=>{if(formulaHistoryDialog.open)return;formulaHistoryRequest++;formulaHistoryTarget=null;formulaHistoryItems=[];formulaHistoryList.replaceChildren();});
 
-/* V0.14.1: explicit icon navigation and visual viewport-aware formula editor. */
+/* V0.14.2: explicit icon navigation and visual viewport-aware formula editor. */
 const libraryIconPaths={
     back:'<path d="m15 5-7 7 7 7"/>',
     edit:'<path d="m14 5 5 5M4 20l4.5-1 12-12-3.5-3.5-12 12L4 20Z"/>',
@@ -1797,17 +1811,16 @@ function managedHistoryRow(item){
     if(historySelecting){
         const box=uiEl("input","history-check");box.type="checkbox";box.checked=historySelected.has(item.id);box.setAttribute("aria-label","选择 "+historyExpression(item));box.onclick=e=>e.stopPropagation();box.onchange=()=>{box.checked?historySelected.add(item.id):historySelected.delete(item.id);syncHistorySelection();};row.append(box);
     }
-    const main=uiEl("div","history-main"),expr=uiEl("div","history-expression",historyExpression(item)),meta=uiEl("div","history-time",timeText(item.createdAt)+(historyCategory.value==="all"?" · "+historyCategoryNames[classifyHistory(item)]:""));
-    main.append(expr,meta);
-    if(item.note)main.append(uiEl("div","history-note",item.note));
-    const ans=uiEl("div","history-result",historyResult(item)),right=uiEl("div","history-right");right.append(ans);row.append(main,right);
+    const main=uiEl("div","history-main"),expr=uiEl("div","history-expression",historyExpression(item)),meta=uiEl("div","history-time",timeText(item.createdAt)+" · "+historyCategoryNames[classifyHistory(item)]),ans=uiEl("div","history-result",historyResult(item)),right=uiEl("div","history-right");
+    main.append(ans,expr);row.append(main,right);
     if(!historySelecting){
         const actions=uiEl("div","history-row-actions");
         const fav=libraryIcon("star",item.favorite?"取消收藏记录":"收藏记录",async()=>{try{await updateHistoryRecord(item.id,{favorite:!item.favorite});}catch{historyManageStatus.textContent="收藏保存失败";}},item.favorite===true);
         fav.classList.toggle("history-star-active",item.favorite===true);fav.setAttribute("aria-pressed",String(item.favorite===true));
         const note=libraryIcon("edit","编辑备注",()=>openHistoryNote(item)),del=libraryIcon("trash","删除记录",()=>{pendingHistoryDelete=[item.id];setHistoryConfirm(true);confirmDialog.showModal();focusPanel(confirmDialog);});
-        actions.append(fav,note,del);right.append(actions);
+        note.classList.toggle("history-has-note",!!item.note);actions.append(fav,note,del);right.append(actions);
     }
+    right.append(meta);
     row.onclick=e=>{if(e.target.closest("button,input")||Date.now()<historyHoldSuppressUntil)return;if(historySelecting){historySelected.has(item.id)?historySelected.delete(item.id):historySelected.add(item.id);row.querySelector("input").checked=historySelected.has(item.id);syncHistorySelection();}else{historySearch.blur();restoreHistory(item);}};
     if(!historySelecting)bindHistoryPreview(row,item);
     return row;
@@ -1858,7 +1871,7 @@ document.getElementById("exportHistoryCsv").onclick=()=>{
 const BACKUP_KEYS=["calclab-decimals","calclab-history-size","calclab-grouping","calclab-angle-mode","calclab-memory","calclab-last-answer","calclab-countdowns","calclab-life-profiles","calclab-life-selected","calclab-life-profile","calclab-tool-prefs","calclab-formula-library"];
 const BACKUP_MAX=8*1024*1024;
 function backupSettings(){return Object.fromEntries(BACKUP_KEYS.map(k=>[k,localStorage.getItem(k)]));}
-async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.14.1",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
+async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.14.2",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
 function safeBackupTree(x,depth=0){
     if(depth>24)throw Error("备份嵌套层级过深");
     if(x===null||typeof x==="boolean")return;
@@ -1937,7 +1950,7 @@ restoreBackupBtn.onclick=async()=>{if(!pendingBackup||restoreBackupBtn.disabled)
     finally{restoreBackupBtn.disabled=false;document.getElementById("chooseBackup").disabled=false;document.getElementById("exportBackup").disabled=false;}
 };
 
-/* V0.14.1: compact history, with a non-destructive full-record preview. */
+/* V0.14.2: compact history, with a non-destructive full-record preview. */
 const historyHoverDetail=document.getElementById("historyHoverDetail"),historyDetailDialog=document.getElementById("historyDetailDialog");
 let historyHoldSuppressUntil=0,historyDetailItem=null,historyHold=null;
 function hideHistoryHover(){historyHoverDetail.hidden=true;}
@@ -1950,7 +1963,7 @@ function historyDetailContent(root,item){
 function showHistoryHover(row,item){
     if(!historyDialog.open||historySelecting||historyDetailDialog.open||!row.isConnected)return;
     const clipped=[...row.querySelectorAll(".history-expression,.history-result,.history-note")].some(el=>el.scrollWidth>el.clientWidth+1);
-    if(!clipped)return;
+    if(!clipped&&!item.note)return;
     historyDetailContent(historyHoverDetail,item);historyHoverDetail.hidden=false;
     const host=historyDialog.getBoundingClientRect(),r=row.getBoundingClientRect(),height=historyHoverDetail.offsetHeight;
     historyHoverDetail.style.top=Math.max(8,Math.min(host.height-height-10,r.bottom-host.top+6))+"px";
