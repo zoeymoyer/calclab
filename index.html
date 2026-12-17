@@ -7,15 +7,15 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="CalcLab">
-    <title>CalcLab V0.12.1</title>
+    <title>CalcLab V0.13.0</title>
     
     
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" href="./icons/icon-192.png">
-    <link rel="stylesheet" href="./style.css?v=0.12.1">
+    <link rel="stylesheet" href="./style.css?v=0.13.0">
 </head>
 <body>
-    <div class="desktop-version">V0.12.1</div>
+    <div class="desktop-version">V0.13.0</div>
     <main class="app-shell">
         <section id="calculatorPage" class="calculator-page">
             <div class="mobile-calculator">
@@ -113,9 +113,10 @@
     <dialog id="functionMenu" class="function-menu" aria-label="计算功能" popover="auto" tabindex="-1" data-overlay><span class="panel-focus" tabindex="-1" autofocus></span>
   <div class="menu-list function-scroll"><div class="function-menu-content">
   <div class="function-menu-top">
-    <button type="button" data-menu-extra="custom" class="menu-shortcut"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5zM8 12h8m-4-4v8"/></svg><span>自定义公式</span></button>
+    <button type="button" data-menu-extra="custom" class="menu-shortcut"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5zM8 12h8m-4-4v8"/></svg><span>公式库</span></button>
     <button id="openSettingsBtn" type="button" class="menu-shortcut" aria-haspopup="dialog" aria-expanded="false" aria-label="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.09a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.09a2 2 0 0 1 1 1.73v.5a2 2 0 0 1-1 1.73l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.09a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.09a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.73v-.5a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.09a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg><span>设置</span></button>
   </div>
+  <div id="toolQuickAccess"></div>
   <div class="function-items">
     <div class="menu-section-label">指标计算</div>
     <button type="button" data-menu-extra="metric"><svg class="tool-menu-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19h18M5 15l5-5 4 3 6-8m-5 0h5v5"/></svg>同比 / 环比</button>
@@ -143,7 +144,7 @@
     <dialog id="settingsMenu" class="function-menu settings-menu" aria-label="设置" data-overlay closedby="closerequest"><span class="panel-focus" tabindex="-1" autofocus></span>
       <div class="settings-heading"><strong>设置</strong><button id="closeSettingsBtn" type="button" aria-label="关闭设置"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg></button></div>
       <div class="menu-list">
-        <div class="settings-scroll-content"><div class="settings-version">当前版本 <strong>V0.12.1</strong></div>
+        <div class="settings-scroll-content"><div class="settings-version">当前版本 <strong>V0.13.0</strong></div>
     <div class="pref-group">
   <div class="pref-row"><label for="decimalSetting">结果最多小数位</label><output id="decimalValue">12 位</output></div>
   <input id="decimalSetting" type="range" min="0" max="12" step="1" value="12" aria-label="结果最多小数位">
@@ -154,7 +155,7 @@
   <p class="pref-note">只改变显示精度，不改变运算精度。金额、利率等专用结果保留各自口径。</p>
 </div>
     <button type="button" id="layoutInfoBtn"><span>⌗</span>布局信息 <small id="layoutInfoText"></small></button>
-    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.12.1</small></button>
+    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.13.0</small></button>
         <div class="settings-note">计算历史保存在本机。检查更新不会清除历史。</div></div>
       </div>
     </dialog>
@@ -167,7 +168,7 @@
     <div class="sheet-body"><div class="sheet-scroll-content">
       <div id="extraFields" class="sheet-group"></div>
       <p id="extraHint" class="sheet-hint"></p>
-      <div class="sheet-section-title">结果</div>
+      <div id="extraResultTitle" class="sheet-section-title">结果</div>
       <div id="extraResult" class="sheet-group sheet-results" aria-live="polite"></div>
       
       <div id="toolSupplement" hidden></div><p id="extraStatus" role="status"></p>
@@ -210,6 +211,7 @@
         <div class="confirm-card"><h2>智能粘贴</h2><p>长按输入框使用系统粘贴。支持数字、完整算式，以及从表格复制的一列或多列数字求和。</p>
         <textarea id="pasteText" rows="4" autocorrect="off" spellcheck="false" placeholder="例如 1,250 + 3,680"></textarea><p id="pasteError" role="status"></p><div><button type="button" id="cancelPaste">取消</button><button type="button" id="applyPaste">计算</button></div></div>
     </dialog>
-    <script src="./app.js?v=0.12.1"></script>
+    <dialog id="formulaHistoryDialog" class="confirm-dialog formula-history-dialog" data-overlay aria-label="从历史填入"><span class="panel-focus" tabindex="-1" autofocus></span><div class="formula-history-head"><strong>从历史填入</strong><button type="button" id="closeFormulaHistory" aria-label="关闭历史选择">×</button></div><div class="formula-history-search"><input id="formulaHistorySearch" type="search" placeholder="搜索公式、结果" aria-label="搜索历史结果"></div><div id="formulaHistoryList"></div></dialog>
+    <script src="./app.js?v=0.13.0"></script>
 </body>
 </html>

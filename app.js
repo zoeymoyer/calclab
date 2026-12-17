@@ -1,4 +1,4 @@
-/* V0.12.1: browser-owned top layer and focus. No shadow overlay stack. */
+/* V0.13.0: browser-owned top layer and focus. No shadow overlay stack. */
 const motionAllowed=()=>!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const supportsPopover=typeof HTMLElement.prototype.showPopover==="function";
 const popupIds=["functionMenu","sheetMoreMenu","calcContext"];
@@ -643,6 +643,7 @@ function groupHistory(items) {
 }
 
 function restoreHistory(item) {
+    if(item.type==="extra"&&item.metadata?.key==="formulaLibrary"&&item.metadata.template){if(historyDialog.open)historyDialog.close();openFormulaRun(item.metadata.template,item.metadata.values);return;}
     if(item.type==="metric"&&item.metadata?.mode){if(historyDialog.open)historyDialog.close();const m=item.metadata;openExtra("metric",[m.mode,m.a,m.b,m.type]);return;}
     if(item.type==="extra"&&item.metadata?.key){if(historyDialog.open)historyDialog.close();openExtra(item.metadata.key,item.metadata.values);return;}
     if(item.type!=="basic"){showTransient("该旧记录仅供查看");return;}
@@ -1137,6 +1138,9 @@ function deleteLifeProfile(id){
     else{const result=calcExtra();}
 }
 function openExtra(key,values,profileId=null){
+    if(key==="formulaLibrary"){openFormulaList();return;}
+    if(!extraConfig[key])return;
+    resetLibraryLayout();rememberTool(key);
     if(key==="life"){
         const all=lifeProfiles();
         if(!values){const saved=all.find(p=>p.id===settings.getItem(LIFE_SELECTED_KEY))||all[0];values=saved?.values||["",80,""];profileId=saved?.id||null;}
@@ -1180,6 +1184,8 @@ function openExtra(key,values,profileId=null){
     extraDialog.querySelector(".sheet-body").scrollTop=0;calcExtra();
 }
 function calcExtra(){
+    if(activeExtra==="formulaLibrary")return formulaView==="run"?calculateLibraryFormula():null;
+    if(activeExtra==="toolManager")return null;
     if(activeExtra==="unit")return calcUnitSheet();
     const cfg=extraConfig[activeExtra],inputs=[...extraFields.querySelectorAll("[data-field]")].sort((a,b)=>Number(a.dataset.field)-Number(b.dataset.field));extraResult.replaceChildren();extraStatus.textContent="";
     try{
@@ -1243,7 +1249,7 @@ for(const target of [sheetHandle,sheetHead]){
 sheetHandle.addEventListener("click",()=>{if(!suppressHandleClick)closeToolSheet();suppressHandleClick=false;});
 extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")){releaseNativeEditor(extraDialog);if(activeToolInput)closeToolKeyboard();}});
 
-document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){saveCountdown(r.values);renderToolSupplement(r.values);extraStatus.textContent="倒计时已保存";return;}if(activeExtra==="life"){persistLifeResult(r);return;}await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch(e){extraStatus.textContent=activeExtra==="life"?e.message:"历史保存失败";}};
+document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);if(activeExtra==="formulaLibrary"){await saveFormulaCalculation();return;}const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){saveCountdown(r.values);renderToolSupplement(r.values);extraStatus.textContent="倒计时已保存";return;}if(activeExtra==="life"){persistLifeResult(r);return;}await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch(e){extraStatus.textContent=activeExtra==="life"?e.message:"历史保存失败";}};
 document.getElementById("extraCopy").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
 
 /* Measure the real standalone layout viewport; safe-area padding is handled by CSS. */
@@ -1280,6 +1286,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncAppHei
 const functionMenu=document.getElementById("functionMenu");
 const functionTrigger=document.getElementById("openFunctionMenu");
 function positionFunctionMenu(){
+    renderToolQuickAccess();
     const r=functionTrigger.getBoundingClientRect();
     const w=window.innerWidth,h=appFrame.getBoundingClientRect().bottom;
     const safeTop=parseFloat(getComputedStyle(document.querySelector(".mobile-calculator")).paddingTop)||0;
@@ -1296,7 +1303,7 @@ function positionFunctionMenu(){
 function showFunctionMenu(){positionFunctionMenu();openPopup(functionMenu,functionTrigger);}
 bindPopup(functionMenu,functionTrigger,positionFunctionMenu);
 
-document.querySelectorAll("[data-menu-extra]").forEach(b=>b.addEventListener("click",()=>{closePopup(functionMenu);openExtra(b.dataset.menuExtra);}));
+document.querySelectorAll("[data-menu-extra]").forEach(b=>b.addEventListener("click",()=>launchTool(b.dataset.menuExtra)));
 document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
     const button=e.currentTarget;if(button.disabled)return;button.disabled=true;
     const status=button.querySelector("small");status.textContent="检查中";
@@ -1321,7 +1328,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.12.1 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.13.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1468,7 +1475,7 @@ applyDisplayPrefs();
 let bodyHold=null,bodyBlockUntil=0;
 const sheetBody=extraDialog.querySelector(".sheet-body");
 function holdStart(e){
-    if(!extraDialog.open||extraMore.getAttribute("aria-expanded")==="true"||e.target.closest("input,select,textarea,.countdown-delete,.countdown-save"))return;
+    if(!extraDialog.open||extraMore.getAttribute("aria-expanded")==="true"||e.target.closest("input,select,textarea,.countdown-delete,.countdown-save,.library-action,.tool-pref-action"))return;
     const p=e.touches?.[0]||e;if(e.touches&&e.touches.length!==1)return;
     bodyHold={x:p.clientX,y:p.clientY,t:performance.now(),offset:0,dragging:false,cancel:false};
 }
@@ -1501,3 +1508,190 @@ extraDialog.addEventListener("close",()=>{if(!extraDialog.open)bodyHold=null;});
 let lifeRefreshDate=todayISO();
 setInterval(()=>{if(extraDialog.open&&activeExtra==="life"&&!document.hidden&&todayISO()!==lifeRefreshDate){lifeRefreshDate=todayISO();calcExtra();}},1000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&extraDialog.open&&activeExtra==="life"){lifeRefreshDate=todayISO();calcExtra();}});
+
+/* V0.13: local-first tool preferences and formula library. No network dependency. */
+const TOOL_PREFS_KEY="calclab-tool-prefs",FORMULA_LIBRARY_KEY="calclab-formula-library";
+function localWrite(key,data){const v=JSON.stringify(data);settings.setItem(key,v);if(settings.getItem(key)!==v)throw Error("本地保存失败，请检查存储空间");}
+function uiEl(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;}
+function uiButton(label,cls,fn,aria){const b=uiEl("button",cls,label);b.type="button";if(aria)b.setAttribute("aria-label",aria);b.onclick=fn;return b;}
+function toolCatalog(){return [...functionMenu.querySelectorAll("[data-menu-extra]")].map(b=>({key:b.dataset.menuExtra,label:b.textContent.trim(),icon:b.querySelector("svg")}));}
+function readToolPrefs(){
+    const valid=new Set(toolCatalog().map(t=>t.key));
+    try{const p=JSON.parse(settings.getItem(TOOL_PREFS_KEY)||"{}"),clean=a=>Array.isArray(a)?[...new Set(a.filter(k=>valid.has(k)))]:[];
+        return {favorites:clean(p.favorites),recent:clean(p.recent).slice(0,8),chronological:clean(p.chronological||p.recent).slice(0,8),manualRecent:p.manualRecent===true};
+    }catch{return {favorites:[],recent:[],chronological:[],manualRecent:false};}
+}
+function rememberTool(key){
+    if(!toolCatalog().some(t=>t.key===key))return;
+    const p=readToolPrefs();p.chronological=[key,...p.chronological.filter(k=>k!==key)].slice(0,8);
+    if(!p.manualRecent||!p.recent.includes(key))p.recent=[key,...p.recent.filter(k=>k!==key)].slice(0,8);
+    try{localWrite(TOOL_PREFS_KEY,p);}catch{}
+}
+function changeToolPrefs(fn){const p=readToolPrefs();fn(p);localWrite(TOOL_PREFS_KEY,p);}
+function moveItem(a,i,step){const j=i+step;if(j>=0&&j<a.length)[a[i],a[j]]=[a[j],a[i]];}
+function launchTool(key){closePopup(functionMenu);if(key==="custom")openFormulaList();else openExtra(key);}
+function renderToolQuickAccess(){
+    const root=document.getElementById("toolQuickAccess"),cat=toolCatalog(),p=readToolPrefs();root.replaceChildren();
+    const head=uiEl("div","quick-head");head.append(uiEl("span","","快捷工具"),uiButton("管理","quick-manage",()=>{closePopup(functionMenu);openToolManager();},"管理收藏和最近使用"));root.append(head);
+    for(const [label,keys] of [["收藏工具",p.favorites],["最近使用",p.recent.filter(k=>!p.favorites.includes(k))]]){
+        const group=uiEl("div","quick-section");group.append(uiEl("div","quick-label",label));
+        if(!keys.length)group.append(uiEl("div","quick-empty",label==="收藏工具"?"在管理中添加常用工具":"使用工具后自动记录"));
+        for(const k of keys){const t=cat.find(x=>x.key===k);if(!t)continue;const b=uiButton("","quick-tool",()=>launchTool(k));b.dataset.quickKey=k;if(t.icon)b.append(t.icon.cloneNode(true));b.append(uiEl("span","",t.label));group.append(b);}
+        root.append(group);
+    }
+}
+const libraryResultTitle=document.getElementById("extraResultTitle");
+let formulaView="",formulaDraft=null,formulaRun=null;
+function resetLibraryLayout(){extraDialog.classList.remove("library-sheet");extraMore.hidden=false;libraryResultTitle.hidden=false;extraResult.hidden=false;extraFields.classList.remove("library-content");}
+function openLibraryPanel(title,view,results=false){
+    releaseNativeEditor(extraDialog);closeToolKeyboard();setSheetMore(false);resetLibraryLayout();
+    activeExtra=view==="tools"?"toolManager":"formulaLibrary";formulaView=view;
+    extraDialog.classList.add("library-sheet");extraFields.classList.add("library-content");extraDialog.classList.remove("unit-sheet");unitTabs.hidden=true;
+    document.getElementById("extraTitle").textContent=title;document.getElementById("extraHint").textContent="";
+    extraFields.replaceChildren();extraResult.replaceChildren();extraStatus.textContent="";toolSupplement.hidden=true;toolSupplement.replaceChildren();
+    extraMore.hidden=!results;libraryResultTitle.hidden=!results;extraResult.hidden=!results;
+    if(!extraDialog.open){extraDialog.showModal();focusPanel(extraDialog);}
+    extraDialog.querySelector(".sheet-body").scrollTop=0;
+}
+function openToolManager(){
+    openLibraryPanel("快捷工具","tools");const p=readToolPrefs(),cat=toolCatalog();
+    const update=fn=>{const body=extraDialog.querySelector(".sheet-body"),scroll=body.scrollTop;try{changeToolPrefs(fn);openToolManager();body.scrollTop=scroll;}catch(e){extraStatus.textContent=e.message;}};
+    for(const [label,key] of [["收藏顺序","favorites"],["最近使用顺序","recent"]]){
+        const head=uiEl("div","library-heading",label);
+        if(key==="recent")head.append(uiButton(p.manualRecent?"恢复自动排序":"自动排序中","library-action",()=>update(x=>{x.manualRecent=false;x.recent=x.chronological.slice();})));
+        extraFields.append(head);const group=uiEl("div","library-group");
+        if(!p[key].length)group.append(uiEl("div","library-empty","暂无记录"));
+        p[key].forEach((k,i)=>{
+            const t=cat.find(x=>x.key===k),r=uiEl("div","tool-pref-row");if(t.icon)r.append(t.icon.cloneNode(true));r.append(uiEl("span","tool-pref-name",t.label));
+            for(const [step,txt,desc] of [[-1,"↑","上移"],[1,"↓","下移"]]){const b=uiButton(txt,"tool-pref-action",()=>update(x=>{moveItem(x[key],i,step);if(key==="recent")x.manualRecent=true;}),key==="recent"?"最近使用"+desc+t.label:desc+t.label);b.disabled=i+step<0||i+step>=p[key].length;r.append(b);}
+            if(key==="favorites")r.append(uiButton("−","tool-pref-action danger",()=>update(x=>x.favorites=x.favorites.filter(y=>y!==k)),"移除收藏"+t.label));group.append(r);
+        });extraFields.append(group);
+    }
+    extraFields.append(uiEl("div","library-heading","全部工具"));const group=uiEl("div","library-group");
+    for(const t of cat){const r=uiEl("div","tool-pref-row");if(t.icon)r.append(t.icon.cloneNode(true));r.append(uiEl("span","tool-pref-name",t.label));const fav=p.favorites.includes(t.key),b=uiButton(fav?"★":"☆","tool-pref-action star",()=>update(x=>{x.favorites=fav?x.favorites.filter(k=>k!==t.key):[...x.favorites,t.key];}),(fav?"取消收藏":"收藏")+t.label);b.dataset.favoriteTool=t.key;b.setAttribute("aria-pressed",String(fav));r.append(b);group.append(r);}extraFields.append(group);
+}
+const FORMULA_LIMIT=100,VARIABLE_LIMIT=12,OUTPUT_LIMIT=8;
+const defaultFormula=()=>({id:"starter-gap",name:"目标完成与缺口",favorite:false,variables:[{name:"实际",label:"实际值",unit:"",defaultValue:""},{name:"目标",label:"目标值",unit:"",defaultValue:""}],outputs:[{name:"完成率",expression:"实际/目标*100",unit:"%"},{name:"缺口率",expression:"(目标-实际)/目标*100",unit:"%"},{name:"差值",expression:"实际-目标",unit:""}]});
+function readFormulaLibrary(){const raw=settings.getItem(FORMULA_LIBRARY_KEY);if(raw===null)return [defaultFormula()];const a=JSON.parse(raw);if(!Array.isArray(a))throw Error("公式库数据格式异常，未覆盖原数据");return a;}
+function cloneFormula(f){return JSON.parse(JSON.stringify(f));}
+function formulaId(){return Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,11);}
+function formulaNumber(raw){
+    const s=String(raw??"").trim().normalize("NFKC").replace(/−/g,"-");
+    if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(s)||!Number.isFinite(Number(s)))throw Error("请输入有效数字");return s;
+}
+function compileLibraryExpression(raw,names){
+    const s=String(raw).normalize("NFKC").replace(/−/g,"-").replace(/×/g,"*").replace(/÷/g,"/").trim();
+    if(!s||s.length>240)throw Error("公式不能为空且最多240字符");
+    const tokens=[];let pos=0,expect=true,depth=0;
+    while(pos<s.length){
+        const rest=s.slice(pos);let m=rest.match(/^\s+/);if(m){pos+=m[0].length;continue;}
+        m=rest.match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/);
+        if(m){if(!expect)throw Error("相邻数值缺少运算符");formulaNumber(m[0]);tokens.push({kind:"literal",value:m[0]});expect=false;pos+=m[0].length;continue;}
+        m=rest.match(/^[A-Za-z_\p{Script=Han}][A-Za-z_\d\p{Script=Han}]*/u);
+        if(m){if(!expect)throw Error("变量之间缺少运算符");if(!names.has(m[0]))throw Error("未定义变量："+m[0]);tokens.push({kind:"variable",value:m[0]});expect=false;pos+=m[0].length;continue;}
+        const ch=s[pos++];
+        if(ch==="("){if(!expect)throw Error("括号前缺少运算符");if(++depth>32)throw Error("括号层级过深");}
+        else if(ch===")"){if(expect||depth<1)throw Error("括号不匹配");depth--;expect=false;}
+        else if(ch==="%"){if(expect)throw Error("百分号前缺少数值");}
+        else if("+-".includes(ch)){expect=true;}
+        else if("*/^".includes(ch)){if(expect)throw Error("运算符前缺少数值");expect=true;}
+        else throw Error("不支持的公式字符："+ch);
+        tokens.push({kind:"literal",value:ch});
+    }
+    if(expect||depth!==0)throw Error("表达式不完整");return tokens;
+}
+function validateFormulaTemplate(raw){
+    const f=cloneFormula(raw),clean=(s,max)=>String(s??"").trim().slice(0,max);f.name=clean(f.name,60);if(!f.name)throw Error("请填写公式名称");
+    if(!Array.isArray(f.variables)||f.variables.length<1||f.variables.length>VARIABLE_LIMIT||!Array.isArray(f.outputs)||f.outputs.length<1||f.outputs.length>OUTPUT_LIMIT)throw Error("变量1–12个，输出1–8个");
+    const names=new Set(),outs=new Set();
+    f.variables=f.variables.map(v=>{const name=String(v.name??"").trim();if(name.length>32||!/^[A-Za-z_\p{Script=Han}][A-Za-z_\d\p{Script=Han}]*$/u.test(name)||["e","E"].includes(name)||names.has(name))throw Error("变量名称无效或重复："+name);names.add(name);const d=String(v.defaultValue??"").trim();return {name,label:clean(v.label,40)||name,unit:clean(v.unit,12),defaultValue:d?formulaNumber(d):""};});
+    f.outputs=f.outputs.map(o=>{const name=clean(o.name,40),expression=String(o.expression??"").trim();if(!name||outs.has(name))throw Error("输出名称不能为空或重复");outs.add(name);compileLibraryExpression(expression,names);return {name,expression,unit:clean(o.unit,12)};});
+    f.favorite=!!f.favorite;f.id=f.id||formulaId();return f;
+}
+function evaluateLibraryFormula(template,values){
+    const f=validateFormulaTemplate(template),map=new Map(f.variables.map((v,i)=>[v.name,formulaNumber(values[i]??"")])),names=new Set(map.keys());
+    return f.outputs.map(o=>{const expression=compileLibraryExpression(o.expression,names).map(t=>t.kind==="variable"?"("+map.get(t.value)+")":t.value).join("");const value=evaluateExpression(expression);if(value===null||!Number.isFinite(value))throw Error(o.name+"：结果无效");return {name:o.name,value,unit:o.unit};});
+}
+function storeFormula(raw){const f=validateFormulaTemplate(raw),all=readFormulaLibrary(),i=all.findIndex(x=>x.id===f.id);if(i>=0)all[i]=f;else{if(all.length>=FORMULA_LIMIT)throw Error("已达100份模板上限");all.push(f);}localWrite(FORMULA_LIBRARY_KEY,all);return f;}
+function removeFormula(id){localWrite(FORMULA_LIBRARY_KEY,readFormulaLibrary().filter(f=>f.id!==id));}
+function openFormulaList(){
+    rememberTool("custom");openLibraryPanel("公式库","list");const head=uiEl("div","library-heading");
+    head.append(uiEl("span","","我的公式"),uiButton("＋ 新建","library-action",()=>openFormulaEditor({id:null,name:"",favorite:false,variables:[{name:"A",label:"",unit:"",defaultValue:""},{name:"B",label:"",unit:"",defaultValue:""}],outputs:[{name:"计算结果",expression:"A/B*100",unit:"%"}]})));extraFields.append(head);
+    try{const all=readFormulaLibrary().slice().sort((a,b)=>Number(b.favorite)-Number(a.favorite));
+        if(!all.length)extraFields.append(uiEl("div","library-empty","暂无公式，请新建。"));
+        for(const f of all){const card=uiEl("div","formula-card");card.dataset.formulaId=f.id;const title=uiEl("div","formula-card-title");
+            title.append(uiButton(f.name,"formula-open",()=>openFormulaRun(f)),uiButton(f.favorite?"★":"☆","library-action star",()=>{try{storeFormula({...f,favorite:!f.favorite});openFormulaList();}catch(e){extraStatus.textContent=e.message;}},(f.favorite?"取消收藏":"收藏")+f.name));card.append(title,uiEl("div","formula-summary",f.variables.length+" 个变量 · "+f.outputs.length+" 个输出"));
+            for(const o of f.outputs)card.append(uiEl("div","formula-summary",o.name+" = "+o.expression+(o.unit?"  ["+o.unit+"]":"")));
+            const actions=uiEl("div","formula-actions");actions.append(uiButton("使用","library-action",()=>openFormulaRun(f)),uiButton("编辑","library-action",()=>openFormulaEditor(f)),uiButton("复制","library-action",()=>openFormulaEditor({...cloneFormula(f),id:null,name:f.name+"（副本）",favorite:false})),uiButton("删除","library-action danger",()=>{if(!confirm("删除公式「"+f.name+"」？历史记录仍保留。"))return;try{removeFormula(f.id);openFormulaList();}catch(e){extraStatus.textContent=e.message;}}));card.append(actions);extraFields.append(card);}
+    }catch(e){extraFields.append(uiEl("div","library-empty",e.message));}
+    extraFields.append(uiButton("临时公式（旧版 A / B）","library-secondary",()=>openExtra("custom")));
+}
+function editorField(parent,label,value,fn,attrs={}){
+    const row=uiEl("label","formula-editor-row"),inp=uiEl("input","formula-editor-input");inp.type="text";inp.value=value??"";inp.autocomplete="off";inp.enterKeyHint="done";
+    for(const [k,v] of Object.entries(attrs))inp.setAttribute(k,v);
+    inp.oninput=()=>fn(inp.value);inp.onchange=()=>fn(inp.value);
+    inp.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing&&e.keyCode!==229){e.preventDefault();releaseNativeEditor(extraDialog);queueViewportSync();}};
+    row.append(uiEl("span","",label),inp);parent.append(row);
+}
+function openFormulaEditor(template){formulaDraft=cloneFormula(template);renderFormulaEditor();}
+function renderFormulaEditor(){
+    openLibraryPanel(formulaDraft.id?"编辑公式":"新建公式","edit");const head=uiEl("div","library-heading");head.append(uiButton("‹ 公式库","library-action",openFormulaList),uiEl("span","","模板定义"));extraFields.append(head);
+    const name=uiEl("div","library-group");editorField(name,"公式名称",formulaDraft.name,v=>formulaDraft.name=v,{"data-formula-name":"","maxlength":"60"});extraFields.append(name);
+    function groupFields(title,key,max,fields,blank){
+        const head=uiEl("div","library-heading",title),add=uiButton("＋ 添加","library-action",()=>{formulaDraft[key].push({...blank});renderFormulaEditor();});add.disabled=formulaDraft[key].length>=max;head.append(add);extraFields.append(head);
+        formulaDraft[key].forEach((item,i)=>{const card=uiEl("div","library-group"),top=uiEl("div","formula-editor-head",title+" "+(i+1)),del=uiButton("移除","library-action danger",()=>{formulaDraft[key].splice(i,1);renderFormulaEditor();});del.disabled=formulaDraft[key].length<=1;top.append(del);card.append(top);
+            for(const [k,label,limit] of fields)editorField(card,label,item[k],x=>item[k]=x,{["data-formula-"+key]:i+":"+k,maxlength:String(limit),...(k==="defaultValue"?{inputmode:"decimal"}:{})});extraFields.append(card);});
+    }
+    groupFields("输入变量","variables",VARIABLE_LIMIT,[["name","变量名",32],["label","显示名称",40],["unit","单位",12],["defaultValue","默认值",40]],{name:"",label:"",unit:"",defaultValue:""});
+    groupFields("输出指标","outputs",OUTPUT_LIMIT,[["name","指标名称",40],["expression","计算公式",240],["unit","结果单位",12]],{name:"",expression:"",unit:""});
+    extraFields.append(uiEl("p","sheet-hint","变量名支持中文、英文、数字和下划线，不能以数字开头；使用 + − × ÷ ^ ( ) %，乘法需显式写出。单位仅为显示标签；52.3% 的变量输入 52.3，输出百分比通常需要 ×100。"));
+    extraFields.append(uiButton("保存公式","library-primary",()=>{try{releaseNativeEditor(extraDialog);const saved=storeFormula(formulaDraft);openFormulaRun(saved);extraStatus.textContent="公式已保存";}catch(e){extraStatus.textContent=e.message;}}));
+}
+function openFormulaRun(template,values){
+    let f;try{f=validateFormulaTemplate(template);}catch(e){showTransient(e.message);return;}
+    formulaRun=f;openLibraryPanel(f.name,"run",true);const head=uiEl("div","library-heading");head.append(uiButton("‹ 公式库","library-action",openFormulaList),uiButton("编辑模板","library-action",()=>openFormulaEditor(f)));extraFields.append(head);
+    const group=uiEl("div","library-group");
+    f.variables.forEach((v,i)=>{const row=uiEl("div","sheet-row formula-value-row"),control=uiEl("span","sheet-control"),inp=uiButton("","sheet-number",()=>focusToolInput(inp));
+        inp.dataset.field=String(i);inp.dataset.formulaValue=String(i);inp.setAttribute("aria-label",v.label);inp.value=String(values?.[i]??v.defaultValue??"");renderToolNumber(inp);
+        control.append(inp,uiEl("span","sheet-unit",v.unit),uiButton("历史","library-action formula-history-pick",()=>openFormulaHistory(inp,v),"从历史填入"+v.label));row.append(uiEl("span","sheet-label",v.label),control);group.append(row);row.addEventListener("click",e=>{if(!e.target.closest("button"))focusToolInput(inp);});});
+    extraFields.append(group,uiEl("p","sheet-hint","修改变量实时更新全部结果；右上角可保存本次计算或复制全部结果。"));calculateLibraryFormula();
+}
+function calculateLibraryFormula(){
+    if(!formulaRun)return null;extraResult.replaceChildren();extraStatus.textContent="";
+    try{const values=[...extraFields.querySelectorAll("[data-formula-value]")].map(e=>e.value),outputs=evaluateLibraryFormula(formulaRun,values),rows=outputs.map(o=>[o.name,formatNumber(o.value)+o.unit]);
+        for(const [label,val] of rows){const row=uiEl("div","sheet-row result-row");row.append(uiEl("span","",label),uiEl("strong","",val));extraResult.append(row);}return {values,rows,outputs};
+    }catch(e){extraResult.append(uiEl("div","sheet-placeholder",e.message));return null;}
+}
+async function saveFormulaCalculation(){
+    if(formulaView!=="run")return;const r=calculateLibraryFormula();if(!r)return;const template=cloneFormula(formulaRun);
+    try{await addHistory({type:"extra",expression:template.name+"："+template.variables.map((v,i)=>v.label+"="+r.values[i]+v.unit).join(" / "),result:r.rows.map(x=>x.join("：")).join("；"),createdAt:Date.now(),metadata:{key:"formulaLibrary",template,values:r.values,outputs:r.outputs}});extraStatus.textContent="已保存计算记录";}catch{extraStatus.textContent="历史保存失败";}
+}
+const formulaHistoryDialog=document.getElementById("formulaHistoryDialog"),formulaHistorySearch=document.getElementById("formulaHistorySearch"),formulaHistoryList=document.getElementById("formulaHistoryList");
+let formulaHistoryItems=[],formulaHistoryTarget=null,formulaHistoryUnit="",formulaHistoryLimit=50,formulaHistoryRequest=0;
+function numericHistoryEntries(items){
+    const out=[];
+    for(const item of items){
+        if(item.type==="basic"&&Number.isFinite(item.rawResult)){out.push({label:historyExpression(item),value:String(item.rawResult),unit:"",time:item.createdAt});continue;}
+        if(item.metadata?.key==="formulaLibrary"&&Array.isArray(item.metadata.outputs)){for(const o of item.metadata.outputs)if(Number.isFinite(o.value))out.push({label:item.metadata.template.name+" · "+o.name,value:String(o.value),unit:String(o.unit||""),time:item.createdAt});continue;}
+        const m=String(item.result??"").trim().match(/^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*(%|pp|元|倍|天|岁|小时|分钟|秒)?$/);
+        if(m&&Number.isFinite(Number(m[1].replaceAll(",",""))))out.push({label:historyExpression(item),value:m[1].replaceAll(",",""),unit:m[2]||"",time:item.createdAt});
+    }return out;
+}
+function renderFormulaHistory(){
+    const q=formulaHistorySearch.value.trim().toLowerCase(),items=formulaHistoryItems.filter(x=>(x.label+" "+x.value+x.unit).toLowerCase().includes(q));formulaHistoryList.replaceChildren();
+    for(const item of items.slice(0,formulaHistoryLimit)){const b=uiButton("","formula-history-item",()=>{
+        if(!formulaHistoryTarget?.isConnected)return;
+        if(item.unit&&formulaHistoryUnit&&item.unit!==formulaHistoryUnit&&!confirm("历史单位为 "+item.unit+"，变量单位为 "+formulaHistoryUnit+"。仍按原数值填入？"))return;
+        formulaHistoryTarget.value=item.value;renderToolNumber(formulaHistoryTarget);formulaHistorySearch.blur();formulaHistoryDialog.close();calculateLibraryFormula();
+    });b.append(uiEl("span","formula-history-label",item.label),uiEl("strong","",formatNumber(Number(item.value))+item.unit),uiEl("small","",dateGroup(item.time)+" "+timeText(item.time)));formulaHistoryList.append(b);}
+    if(!items.length)formulaHistoryList.append(uiEl("div","library-empty","暂无可填入的数字结果"));
+    if(items.length>formulaHistoryLimit)formulaHistoryList.append(uiButton("加载更多","library-secondary",()=>{formulaHistoryLimit+=50;renderFormulaHistory();}));
+}
+async function openFormulaHistory(target,variable){
+    releaseNativeEditor(extraDialog);closeToolKeyboard();formulaHistoryTarget=target;formulaHistoryUnit=variable.unit;formulaHistoryLimit=50;formulaHistorySearch.value="";formulaHistoryItems=[];formulaHistoryList.replaceChildren(uiEl("div","library-empty","正在读取历史…"));
+    formulaHistoryDialog.showModal();focusPanel(formulaHistoryDialog);const request=++formulaHistoryRequest;
+    try{const items=await getHistory();if(request!==formulaHistoryRequest||!formulaHistoryDialog.open)return;formulaHistoryItems=numericHistoryEntries(items);renderFormulaHistory();}catch{if(request===formulaHistoryRequest&&formulaHistoryDialog.open)formulaHistoryList.replaceChildren(uiEl("div","library-empty","历史读取失败"));}
+}
+document.getElementById("closeFormulaHistory").onclick=()=>{formulaHistorySearch.blur();formulaHistoryDialog.close();};
+formulaHistorySearch.oninput=()=>{formulaHistoryLimit=50;renderFormulaHistory();};
+formulaHistoryDialog.addEventListener("close",()=>{if(formulaHistoryDialog.open)return;formulaHistoryRequest++;formulaHistoryTarget=null;formulaHistoryItems=[];formulaHistoryList.replaceChildren();});

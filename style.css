@@ -683,3 +683,44 @@ dialog[data-overlay][open]{display:block;}
 #pasteDialog #applyPaste{color:#ffb544;}
 @keyframes calcCapsuleIn{from{opacity:0;scale:.96 .98;}to{opacity:1;scale:1;}}
 @media(prefers-reduced-motion:no-preference){#calcContext:popover-open,#calcContext[open]{animation:calcCapsuleIn 160ms cubic-bezier(.2,.7,.25,1);}}
+
+/* V0.13: use the existing glass menu and tool sheet. */
+#toolQuickAccess{padding:4px 2px 8px;border-bottom:1px solid #ffffff18;}
+.quick-head,.quick-label{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#aaaab0;padding:4px 5px;}
+.quick-head{font-size:13px;color:#dedee2;}
+#functionMenu .quick-manage{width:auto;min-height:30px;padding:3px 8px;font-size:13px;color:#ffbb57;background:#ffffff0b;border-radius:9px;}
+.quick-section{padding:2px 0;}.quick-empty{font-size:12px;color:#929298;padding:6px 5px;}
+#functionMenu .quick-tool{display:flex;align-items:center;gap:10px;width:100%;min-height:39px;padding:5px 3px;text-align:left;font-size:15px;}
+.quick-tool svg,.tool-pref-row>svg{flex:none;width:21px;height:21px;}.quick-tool span,.tool-pref-name{min-width:0;overflow-wrap:anywhere;}
+#extraFields.library-content{background:transparent;overflow:visible;border-radius:0;}
+.library-sheet #extraMore[hidden],.library-sheet #extraResult[hidden],.library-sheet #extraResultTitle[hidden]{display:none!important;}
+.library-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 3px 7px;color:#aaaab0;font-size:14px;}
+.library-group,.formula-card{background:#1c1c1e;border-radius:14px;overflow:hidden;margin:0 0 9px;}
+.library-action,.tool-pref-action,.library-primary,.library-secondary,.formula-open{border:0;background:transparent;color:#ffb544;cursor:pointer;font:inherit;min-height:36px;padding:6px 9px;border-radius:9px;}
+.library-action:disabled,.tool-pref-action:disabled{opacity:.25;cursor:default;}
+.library-action:active,.tool-pref-action:active,.formula-open:active{background:#ffffff19;}
+.library-action.danger,.tool-pref-action.danger{color:#ff6961;}
+.tool-pref-action.star,.library-action.star{color:#ffb544;font-size:23px;line-height:1;}
+.tool-pref-row{display:flex;align-items:center;gap:6px;padding:6px 10px;min-height:48px;border-bottom:1px solid #ffffff10;}.tool-pref-row:last-child{border:0;}.tool-pref-name{flex:1;font-size:15px;}.tool-pref-action{flex:none;padding:4px 6px;min-width:29px;}
+.library-empty{padding:13px;color:#96969d;font-size:14px;}
+.formula-card{padding:11px 13px;}.formula-card-title{display:flex;align-items:center;justify-content:space-between;gap:6px;}
+.formula-open{color:#fff;text-align:left;font-size:17px;font-weight:600;padding-left:0;overflow-wrap:anywhere;min-width:0;}
+.formula-summary{color:#aaaab0;font-size:13px;line-height:1.55;overflow-wrap:anywhere;}
+.formula-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid #ffffff10;margin-top:8px;padding-top:3px;font-size:14px;}
+.formula-editor-head{display:flex;align-items:center;justify-content:space-between;padding:4px 12px;color:#a8a8ad;font-size:13px;background:#ffffff06;}
+.formula-editor-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-top:1px solid #ffffff10;min-height:42px;font-size:15px;}.formula-editor-row>span{flex:none;}
+#extraFields .formula-editor-input{width:100%;min-width:0;font:16px system-ui;background:transparent;border:0;color:#fff;text-align:right;outline:none;padding:5px 0;user-select:text;-webkit-user-select:text;}
+#extraFields .formula-editor-input:focus{color:#ffb544;}
+.library-primary,.library-secondary{display:block;width:100%;margin:10px 0;background:#ff9f0a18;min-height:44px;}.library-secondary{background:#ffffff09;color:#c4c4c8;font-size:14px;}
+.formula-value-row .formula-history-pick{font-size:12px;padding:4px 6px;background:#ffffff09;min-height:30px;flex:none;}
+.formula-value-row .sheet-number{min-width:25px;overflow-wrap:anywhere;}
+#formulaHistoryDialog{max-height:min(76dvh,620px);width:min(440px,calc(100vw - 24px));overflow:hidden;background:#27272bec;border:1px solid #ffffff29;}
+#formulaHistoryDialog[open]{display:flex;flex-direction:column;}
+.formula-history-head{display:flex;align-items:center;justify-content:space-between;padding:13px 15px;}
+#closeFormulaHistory{border:0;border-radius:50%;width:32px;height:32px;background:#ffffff16;color:white;font-size:24px;}
+.formula-history-search{padding:0 12px 8px;}
+#formulaHistorySearch{box-sizing:border-box;width:100%;border:0;border-radius:10px;background:#ffffff12;color:#fff;font:16px system-ui;padding:9px 10px;}
+#formulaHistoryList{overflow:auto;min-height:0;padding:0 12px 12px;}
+.formula-history-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;text-align:left;width:100%;padding:10px 4px;border:0;border-bottom:1px solid #ffffff15;color:#fff;background:transparent;font:inherit;}
+.formula-history-label{overflow-wrap:anywhere;font-size:14px;color:#c3c3c8;}.formula-history-item strong{font-size:15px;max-width:120px;overflow-wrap:anywhere;}.formula-history-item small{color:#929298;font-size:11px;}
+@media(max-width:375px){.tool-pref-row{gap:3px;padding:6px;}.tool-pref-name{font-size:14px;}.formula-editor-row{gap:8px;}}
