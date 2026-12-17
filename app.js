@@ -976,8 +976,16 @@ function openExtra(key,values,profileId=null){
         else if(field.type==="number"){inp.type="button";inp.className="sheet-number";inp.addEventListener("click",()=>focusToolInput(inp));}else{inp.type=["date","time"].includes(field.type)?field.type:"text";inp.addEventListener("focus",closeToolKeyboard);}
         inp.value=values?.[i]??(typeof field.value==="function"?field.value():field.value);
         if(field.type==="number")renderToolNumber(inp);
-        inp.addEventListener("input",()=>{if(key==="metric")updateMetricFields();if(key==="countdown")updateCountdownFields();calcExtra();});
-        inp.addEventListener("change",()=>{if(key==="metric")updateMetricFields();if(key==="countdown")updateCountdownFields();calcExtra();});
+        // input and change can both report the same value; a blur must not destroy
+        // the save/list button under the pointer before its click is delivered.
+        let lastInputValue=inp.value;
+        const onFieldChange=()=>{
+            if(inp.value===lastInputValue)return;
+            lastInputValue=inp.value;
+            if(key==="metric")updateMetricFields();if(key==="countdown")updateCountdownFields();calcExtra();
+        };
+        inp.addEventListener("input",onFieldChange);
+        inp.addEventListener("change",onFieldChange);
         if(field.type==="select")inp.addEventListener("focus",closeToolKeyboard);
         control.append(inp);const unit=document.createElement("span");unit.className="sheet-unit";unit.textContent=field.unit||"";control.append(unit);row.append(control);extraFields.append(row);
         if(field.type==="number")row.addEventListener("click",e=>{if(!inp.contains(e.target))focusToolInput(inp);});

@@ -106,10 +106,13 @@ async function test(engine, name) {
         assert.equal(await page.locator('#extraFields [data-field="0"]').inputValue(),"2000-01-01");
         await page.locator('#extraFields [data-field="2"]').fill("自己");
         await page.locator(".life-save").click();assert.equal(await page.locator(".life-progress progress").count(),3);
+        assert.deepEqual(await page.evaluate(()=>lifeProfiles().map(p=>p.values)),[["2000-01-01",80,"自己"]],"first save after typing must persist renamed legacy profile");
+        assert.match(await page.locator(".life-entry").innerText(),/自己/);
         await page.locator(".life-add").click();
         await page.locator('#extraFields [data-field="2"]').fill("家人");
         await page.locator('#extraFields [data-field="0"]').fill("2001-02-03");
         await page.locator(".life-save").click();assert.equal(await page.locator(".life-entry").count(),2);
+        assert.deepEqual(await page.evaluate(()=>lifeProfiles().map(p=>p.values)),[["2000-01-01",80,"自己"],["2001-02-03",80,"家人"]],"independent saved profiles");
         await page.locator(".sheet-handle").click();await page.reload();
         await functionButton.click();await page.locator('[data-menu-extra="life"]').click();
         assert.equal(await page.locator('#extraFields [data-field="2"]').inputValue(),"家人");
