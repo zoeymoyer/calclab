@@ -7,15 +7,15 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="CalcLab">
-    <title>CalcLab V0.12.0</title>
+    <title>CalcLab V0.12.1</title>
     
     
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" href="./icons/icon-192.png">
-    <link rel="stylesheet" href="./style.css?v=0.12.0">
+    <link rel="stylesheet" href="./style.css?v=0.12.1">
 </head>
 <body>
-    <div class="desktop-version">V0.12.0</div>
+    <div class="desktop-version">V0.12.1</div>
     <main class="app-shell">
         <section id="calculatorPage" class="calculator-page">
             <div class="mobile-calculator">
@@ -143,7 +143,7 @@
     <dialog id="settingsMenu" class="function-menu settings-menu" aria-label="设置" data-overlay closedby="closerequest"><span class="panel-focus" tabindex="-1" autofocus></span>
       <div class="settings-heading"><strong>设置</strong><button id="closeSettingsBtn" type="button" aria-label="关闭设置"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg></button></div>
       <div class="menu-list">
-        <div class="settings-scroll-content"><div class="settings-version">当前版本 <strong>V0.12.0</strong></div>
+        <div class="settings-scroll-content"><div class="settings-version">当前版本 <strong>V0.12.1</strong></div>
     <div class="pref-group">
   <div class="pref-row"><label for="decimalSetting">结果最多小数位</label><output id="decimalValue">12 位</output></div>
   <input id="decimalSetting" type="range" min="0" max="12" step="1" value="12" aria-label="结果最多小数位">
@@ -154,7 +154,7 @@
   <p class="pref-note">只改变显示精度，不改变运算精度。金额、利率等专用结果保留各自口径。</p>
 </div>
     <button type="button" id="layoutInfoBtn"><span>⌗</span>布局信息 <small id="layoutInfoText"></small></button>
-    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.12.0</small></button>
+    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.12.1</small></button>
         <div class="settings-note">计算历史保存在本机。检查更新不会清除历史。</div></div>
       </div>
     </dialog>
@@ -191,19 +191,25 @@
         <div class="confirm-card"><h2>清空全部历史？</h2><p>只删除本设备中的 CalcLab 历史记录，此操作不可撤销。</p><div><button id="cancelClearBtn" type="button">取消</button><button id="confirmClearBtn" class="danger" type="button">确认清空</button></div></div>
     </dialog>
 
-    <dialog id="calcContext" class="calc-context" popover="auto" data-overlay aria-label="计算操作"><span class="panel-focus" tabindex="-1" autofocus></span>
-        <button type="button" data-calc-command="undo"><span aria-hidden="true">↶</span>撤销</button>
-        <button type="button" data-calc-command="redo"><span aria-hidden="true">↷</span>重做</button>
-        <div class="calc-context-divider"></div>
-        <button type="button" data-calc-command="copy-result">复制结果</button>
-        <button type="button" data-calc-command="copy-formula">复制公式</button>
-        <button type="button" data-calc-command="copy-all">复制完整算式</button>
-        <button type="button" data-calc-command="paste">智能粘贴</button>
+    <dialog id="calcContext" class="calc-context" popover="manual" data-overlay aria-label="计算操作"><span class="panel-focus" tabindex="-1" autofocus></span>
+        <div class="calc-context-row" data-context-page="primary">
+            <button type="button" data-calc-command="copy-primary">复制</button>
+            <button type="button" data-calc-command="paste">粘贴</button>
+            <button type="button" data-calc-command="rmb">转大写</button>
+            <button type="button" data-calc-command="more" aria-label="更多操作"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10 6 6 6-6 6"/></svg></button>
+        </div>
+        <div class="calc-context-row" data-context-page="more" hidden>
+            <button type="button" data-calc-command="back" aria-label="返回操作菜单"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></svg></button>
+            <button type="button" data-calc-command="undo">撤销</button>
+            <button type="button" data-calc-command="redo">重做</button>
+            <button type="button" data-calc-command="copy-other">复制公式</button>
+            <button type="button" data-calc-command="copy-all">完整算式</button>
+        </div>
     </dialog>
     <dialog id="pasteDialog" class="confirm-dialog paste-dialog" data-overlay aria-label="智能粘贴"><span class="panel-focus" tabindex="-1" autofocus></span>
         <div class="confirm-card"><h2>智能粘贴</h2><p>长按输入框使用系统粘贴。支持数字、完整算式，以及从表格复制的一列或多列数字求和。</p>
         <textarea id="pasteText" rows="4" autocorrect="off" spellcheck="false" placeholder="例如 1,250 + 3,680"></textarea><p id="pasteError" role="status"></p><div><button type="button" id="cancelPaste">取消</button><button type="button" id="applyPaste">计算</button></div></div>
     </dialog>
-    <script src="./app.js?v=0.12.0"></script>
+    <script src="./app.js?v=0.12.1"></script>
 </body>
 </html>

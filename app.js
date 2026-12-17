@@ -1,4 +1,4 @@
-/* V0.12.0: browser-owned top layer and focus. No shadow overlay stack. */
+/* V0.12.1: browser-owned top layer and focus. No shadow overlay stack. */
 const motionAllowed=()=>!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const supportsPopover=typeof HTMLElement.prototype.showPopover==="function";
 const popupIds=["functionMenu","sheetMoreMenu","calcContext"];
@@ -760,20 +760,44 @@ function normalizePaste(raw){
 function pasteCalculation(raw){const parsed=normalizePaste(raw);editCalc(()=>setTokens(parsed.tokens));return parsed.value;}
 
 const calcContext=document.getElementById("calcContext"),pasteDialog=document.getElementById("pasteDialog"),pasteText=document.getElementById("pasteText"),pasteError=document.getElementById("pasteError");
+let calcContextTarget=null;
+function positionCalcContext(){
+    if(!calcContextTarget||!isPopupOpen(calcContext))return;
+    const r=calcContextTarget.getBoundingClientRect(),v=window.visualViewport;
+    const left=(v?.offsetLeft||0)+8,right=Math.min(innerWidth,(v?.offsetLeft||0)+(v?.width||innerWidth))-8;
+    const safeTop=matchMedia("(max-width:767px)").matches?(parseFloat(getComputedStyle(document.querySelector(".mobile-calculator")).paddingTop)||0):0;
+    const top=Math.max(safeTop,v?.offsetTop||0)+8,bottom=Math.min(innerHeight,(v?.offsetTop||0)+(v?.height||innerHeight))-8;
+    const maxWidth=Math.max(1,right-left);
+    calcContext.style.setProperty("--context-max",maxWidth+"px");
+    const w=calcContext.offsetWidth,h=calcContext.offsetHeight;
+    const x=Math.max(left,Math.min(r.right-w,right-w));
+    const below=r.bottom+7,above=r.top-h-7;
+    const y=below+h<=bottom?below:above>=top?above:Math.max(top,Math.min(below,bottom-h));
+    calcContext.style.setProperty("--context-x",x+"px");
+    calcContext.style.setProperty("--context-y",y+"px");
+}
+function contextPage(page){
+    for(const row of calcContext.querySelectorAll("[data-context-page]"))row.hidden=row.dataset.contextPage!==page;
+    positionCalcContext();
+}
 function showCalcContext(target){
     if(anyOverlayOpen()&&!isPopupOpen(calcContext))return;
-    const r=target.getBoundingClientRect();
-    calcContext.style.setProperty("--context-right",Math.max(8,innerWidth-r.right)+"px");
-    calcContext.style.setProperty("--context-bottom",Math.max(8,innerHeight-r.top+5)+"px");
-    const expr=displayExpression(),valid=!!expr&&resultEl.textContent!=="—";
-    for(const b of calcContext.querySelectorAll("[data-calc-command]")){
-        const k=b.dataset.calcCommand;b.disabled=k==="undo"?!undoEdits.length:k==="redo"?!redoEdits.length:k==="copy-formula"?!expr:k==="copy-all"?!valid:k==="copy-result"?resultEl.textContent==="—":false;
-    }
-    openPopup(calcContext,target);focusPanel(calcContext);
-    // After measuring actual height, keep the popover within the usable viewport.
-    const h=calcContext.getBoundingClientRect().height;
-    calcContext.style.setProperty("--context-bottom",Math.max(8,Math.min(innerHeight-r.top+5,innerHeight-h-12))+"px");
+    calcContextTarget=target;
+    const resultMode=target===resultEl,expr=displayExpression(),valid=!!expr&&resultEl.textContent!=="—";
+    const b=k=>calcContext.querySelector('[data-calc-command="'+k+'"]');
+    b("undo").disabled=!undoEdits.length;b("redo").disabled=!redoEdits.length;
+    b("copy-primary").disabled=resultMode?resultEl.textContent==="—":!expr;
+    b("copy-other").textContent=resultMode?"复制公式":"复制结果";
+    b("copy-other").disabled=resultMode?!expr:resultEl.textContent==="—";
+    b("copy-all").disabled=!valid;
+    b("rmb").hidden=!resultMode;b("rmb").disabled=resultEl.textContent==="—";
+    contextPage("primary");
+    // Manual popover keeps the opening finger's pointerup from light-dismissing it.
+    openPopup(calcContext,target);focusPanel(calcContext);positionCalcContext();
 }
+window.addEventListener("resize",positionCalcContext,{passive:true});
+window.visualViewport?.addEventListener("resize",positionCalcContext,{passive:true});
+window.visualViewport?.addEventListener("scroll",positionCalcContext,{passive:true});
 function openPasteDialog(message=""){pasteText.value="";pasteError.textContent=message;pasteDialog.showModal();focusPanel(pasteDialog);}
 document.getElementById("cancelPaste").onclick=()=>pasteDialog.close();
 document.getElementById("applyPaste").onclick=()=>{try{pasteCalculation(pasteText.value);pasteText.blur();pasteDialog.close();showTransient("已粘贴");}catch(e){pasteError.textContent=e.message;}};
@@ -784,27 +808,52 @@ async function pasteFromClipboard(){
 async function copyCalculation(text){try{await navigator.clipboard.writeText(text);showTransient("已复制");}catch{showTransient("当前环境无法复制");}}
 calcContext.addEventListener("click",e=>{
     const b=e.target.closest("[data-calc-command]");if(!b||b.disabled)return;
-    const k=b.dataset.calcCommand;closePopup(calcContext);
+    const k=b.dataset.calcCommand,resultMode=calcContextTarget===resultEl;
+    if(k==="more"||k==="back"){contextPage(k==="more"?"more":"primary");focusPanel(calcContext);return;}
+    closePopup(calcContext);
     if(k==="undo")undoCalc();else if(k==="redo")redoCalc();else if(k==="paste")pasteFromClipboard();
-    else if(k==="copy-result")copyCalculation(resultEl.textContent);
-    else if(k==="copy-formula")copyCalculation(displayExpression());
+    else if(k==="copy-primary")copyCalculation(resultMode?resultEl.textContent:displayExpression());
+    else if(k==="copy-other")copyCalculation(resultMode?displayExpression():resultEl.textContent);
     else if(k==="copy-all")copyCalculation(displayExpression()+" = "+resultEl.textContent);
+    else if(k==="rmb"){
+        // Pass the displayed amount to the existing tool without silently rounding it.
+        const value=resultEl.textContent.replaceAll(",","");
+        openExtra("rmb",[value]);
+    }
 });
-let calcHold=null,suppressCalcClick=null;
+let calcHold=null,swallowOpeningClick=false;
 function cancelCalcHold(){if(calcHold){clearTimeout(calcHold.timer);calcHold=null;}}
-for(const target of [expressionEl,resultEl,document.querySelector('[data-action="clear"]')]){
+function fireCalcHold(hold){
+    if(calcHold!==hold)return;
+    cancelCalcHold();swallowOpeningClick=true;showCalcContext(hold.target);
+}
+// The guard lasts only until the next intentional pointerdown. The synthetic
+// click from lifting the opening finger is ignored even if retargeted to the menu.
+document.addEventListener("pointerdown",()=>{swallowOpeningClick=false;},true);
+document.addEventListener("click",e=>{
+    if(!swallowOpeningClick)return;
+    swallowOpeningClick=false;e.preventDefault();e.stopImmediatePropagation();
+},true);
+for(const target of [expressionEl,resultEl]){
     target.addEventListener("pointerdown",e=>{
         if(e.button!==0||!e.isPrimary||anyOverlayOpen())return;
-        cancelCalcHold();suppressCalcClick=null;
-        const hold={target,x:e.clientX,y:e.clientY,id:e.pointerId,timer:0};calcHold=hold;
-        hold.timer=setTimeout(()=>{if(calcHold!==hold)return;calcHold=null;suppressCalcClick={target,until:performance.now()+900};showCalcContext(target);},450);
+        cancelCalcHold();
+        const hold={target,x:e.clientX,y:e.clientY,id:e.pointerId,timer:0};
+        calcHold=hold;hold.timer=setTimeout(()=>fireCalcHold(hold),450);
     });
-    target.addEventListener("contextmenu",e=>{e.preventDefault();cancelCalcHold();if(!isPopupOpen(calcContext))showCalcContext(target);});
+    target.addEventListener("contextmenu",e=>{
+        e.preventDefault();
+        if(calcHold){fireCalcHold(calcHold);return;}
+        if(!isPopupOpen(calcContext)&&!swallowOpeningClick)showCalcContext(target);
+    });
     target.addEventListener("keydown",e=>{if(e.key==="ContextMenu"||(e.shiftKey&&e.key==="F10")){e.preventDefault();e.stopPropagation();showCalcContext(target);}});
 }
 document.addEventListener("pointermove",e=>{if(calcHold&&e.pointerId===calcHold.id&&Math.hypot(e.clientX-calcHold.x,e.clientY-calcHold.y)>10)cancelCalcHold();},true);
-for(const type of ["pointerup","pointercancel"])document.addEventListener(type,cancelCalcHold,true);
-document.addEventListener("click",e=>{if(suppressCalcClick&&performance.now()<suppressCalcClick.until&&suppressCalcClick.target.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();suppressCalcClick=null;}},true);
+for(const type of ["pointerup","pointercancel"])document.addEventListener(type,e=>{if(calcHold&&e.pointerId===calcHold.id)cancelCalcHold();},true);
+document.addEventListener("keydown",e=>{
+    swallowOpeningClick=false;
+    if(e.key==="Escape"&&isPopupOpen(calcContext)){e.preventDefault();e.stopImmediatePropagation();closePopup(calcContext);}
+},true);
 
 expressionEl.addEventListener("click",e=>{const t=e.target.closest(".expr-token");if(t)selectToken(Number(t.dataset.index));else if(expressionTokens.length)selectToken(expressionTokens.length-1);});
 document.querySelectorAll("[data-insert]").forEach(b=>b.addEventListener("click",()=>editCalc(()=>insertValue(b.dataset.insert))));
@@ -1272,7 +1321,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.12.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.12.1 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });

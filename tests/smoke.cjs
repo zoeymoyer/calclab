@@ -68,7 +68,7 @@ async function test(engine, name) {
       assert.ok(await menu.locator('[data-menu-extra="custom"]').isVisible());
       assert.equal(await page.locator('[data-menu-extra="custom"]').evaluate(e=>getComputedStyle(e).outlineStyle),"none","default focus ring");
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
-      assert.match(await page.locator(".settings-version").innerText(),/V0.12.0/);
+      assert.match(await page.locator(".settings-version").innerText(),/V0.12.1/);
       assert.ok(await page.locator("#closeSettingsBtn svg").evaluate(e=>{const a=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<1;}),"settings close icon not centered");
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.evaluate(()=>anyOverlayOpen())));
@@ -275,6 +275,15 @@ async function test(engine, name) {
       assert.equal(await page.evaluate(()=>normalizePaste("10%\n20%").value),0.3);
       assert.equal(await page.evaluate(()=>normalizePaste(".5 + 1.").value),1.5);
       assert.ok(await page.evaluate(()=>["1,2","12元+3","1 2","1/0","2+","1\n标题","10%\n2"].every(s=>{try{normalizePaste(s);return false;}catch{return true;}})));
+      // Both pages stay inside the viewport, including the narrow 375px phone.
+      await page.evaluate(()=>{setExpression("1234.56");showCalcContext(resultEl);});
+      for(const more of [false,true]){
+        if(more)await page.evaluate(()=>contextPage("more"));
+        const bounds=await page.locator("#calcContext").boundingBox();
+        assert.ok(bounds&&bounds.x>=7&&bounds.x+bounds.width<=width-7&&bounds.y>=0&&bounds.y+bounds.height<=height,"capsule bounds");
+      }
+      await page.keyboard.press("Escape");assert.ok(!(await page.locator("#calcContext").isVisible()));
+      await page.evaluate(()=>setExpression(""));
       if(width===390){
         await page.evaluate(()=>{setExpression("");undoEdits.length=0;redoEdits.length=0;});
         await press('[data-insert="7"]');await press('[data-insert="8"]');
@@ -282,11 +291,42 @@ async function test(engine, name) {
         await page.evaluate(()=>undoCalc());assert.equal(await page.locator("#liveResult").innerText(),"78");
         await page.evaluate(()=>redoCalc());assert.equal(await page.locator("#liveResult").innerText(),"0");
         await page.evaluate(()=>undoCalc());await press('[data-insert="9"]');assert.equal(await page.evaluate(()=>redoEdits.length),0);
-        // Tap must not copy or open context; long press opens it without changing the expression.
-        await press("#liveResult");assert.ok(!(await page.locator("#calcContext").isVisible()));
-        await page.locator("#liveResult").dispatchEvent("pointerdown",{button:0,isPrimary:true,pointerId:19,pointerType:"touch",clientX:100,clientY:300});
-        await page.locator("#calcContext").waitFor({state:"visible"});await page.evaluate(()=>document.dispatchEvent(new PointerEvent("pointerup",{pointerId:19})));
-        await page.locator('[data-calc-command="undo"]').click();assert.equal(await page.locator("#liveResult").innerText(),"78");
+        // Real mouse down/hold/up, and native Chromium touch sequence on mobile.
+        const contextMenu=page.locator("#calcContext");
+        const hold=async(selector)=>{
+          const box=await page.locator(selector).boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+          if(name==="chromium"&&mobile){
+            const cdp=await context.newCDPSession(page);
+            await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
+            await page.waitForTimeout(550);
+            await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+            await cdp.detach();
+          }else{
+            await page.mouse.move(x,y);await page.mouse.down();await page.waitForTimeout(550);await page.mouse.up();
+          }
+          await page.waitForTimeout(160);
+        };
+        const checkCapsule=async()=>{
+          assert.ok(await contextMenu.isVisible(),"long-press menu closed on release");
+          const r=await contextMenu.boundingBox();
+          assert.ok(r.x>=7&&r.x+r.width<=width-7&&r.y>=0&&r.y+r.height<=height,"menu escaped viewport");
+          assert.ok(r.height<=55&&r.width>r.height*2,"menu must be a horizontal capsule");
+          assert.ok(await page.evaluate(()=>[...calcContext.querySelectorAll(".calc-context-row:not([hidden]) button:not([hidden])")].every(b=>{const r=b.getBoundingClientRect(),p=calcContext.getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1;})),"menu item clipped");
+        };
+        await press("#liveResult");assert.ok(!(await contextMenu.isVisible()));
+        await hold("#liveResult");await checkCapsule();
+        assert.equal(await page.locator("#liveResult").innerText(),"789");
+        await press('[data-calc-command="more"]');await checkCapsule();
+        await press('[data-calc-command="undo"]');assert.equal(await page.locator("#liveResult").innerText(),"78");
+        assert.ok(!(await contextMenu.isVisible()));
+        await hold("#expression");await checkCapsule();
+        assert.ok(!(await page.locator('[data-calc-command="rmb"]').isVisible()));
+        // Outside touch dismisses only, without entering a digit.
+        await press('[data-insert="7"]');assert.ok(!(await contextMenu.isVisible()));
+        assert.equal(await page.locator("#liveResult").innerText(),"78");
+        await hold('[data-action="clear"]');assert.ok(!(await contextMenu.isVisible()),"AC must not open a menu");
+        assert.equal(await page.locator("#liveResult").innerText(),"0");
+        await page.evaluate(()=>undoCalc());assert.equal(await page.locator("#liveResult").innerText(),"78");
         await page.evaluate(()=>pasteCalculation("1,250\n3,680\t4,520"));assert.equal(await page.locator("#liveResult").innerText(),"9,450");
         await page.evaluate(()=>undoCalc());assert.equal(await page.locator("#liveResult").innerText(),"78");
         await page.evaluate(()=>{openPasteDialog();});await page.locator("#pasteText").fill("5*6");
