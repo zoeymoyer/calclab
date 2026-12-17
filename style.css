@@ -571,3 +571,21 @@ button{touch-action:manipulation;} .key,.science-grid button{user-select:none;-w
 .life-progress progress::-moz-progress-bar{background:#ff9f0a;border-radius:8px;}
 .life-profile-note{font-size:11px;color:#999;line-height:1.5;margin-top:15px;}
 .life-clear{display:block;width:100%;background:none;color:#ff6961;border:0;min-height:40px;font-size:13px;}
+
+/* V0.10.2: restrained glass panels and multiple named life profiles. */
+#historyDialog{background:rgba(31,31,34,.82);-webkit-backdrop-filter:blur(24px) saturate(140%);backdrop-filter:blur(24px) saturate(140%);border:1px solid rgba(255,255,255,.17);box-shadow:inset 0 1px 0 #ffffff12,0 16px 45px #0006;border-radius:28px;}
+#overlayShade.history-glass-mode{background:rgba(0,0,0,.14);}
+#historyDialog .dialog-card{background:transparent;}
+#historyDialog .history-group-title{background:rgba(42,42,45,.91);}
+#historyDialog .history-row{border-bottom-color:#ffffff16;}
+#historyDialog .dialog-head>button{background:#ffffff12;}
+#historyDialog .dialog-head p{color:#a1a1a6;}
+#functionMenu{background:linear-gradient(155deg,rgba(53,53,55,.69),rgba(37,37,40,.57));-webkit-backdrop-filter:blur(20px) saturate(145%);backdrop-filter:blur(20px) saturate(145%);}
+#functionMenu #openSettingsBtn svg{width:25px;height:25px;overflow:visible;}
+.life-list-head{display:flex;align-items:center;justify-content:space-between;color:#a0a0a5;font-size:13px;margin:16px 4px 8px;}
+.life-add{border:0;background:transparent;color:#ffb544;font-size:15px;padding:8px;cursor:pointer;}
+.life-card.life-selected{background:#ff9f0a12;}
+.life-card .life-clear{width:auto;min-width:28px;padding:0;margin:0;flex:none;font-size:20px;}
+.life-card .countdown-name{font-size:16px;}
+.life-entry[aria-pressed=true] .countdown-name{color:#ffb544;}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#historyDialog,#functionMenu{background:rgba(33,33,36,.96);}}

@@ -65,7 +65,7 @@ async function test(engine, name) {
       assert.equal(await menu.locator(".function-menu-top > button").count(),2);
       assert.ok(await menu.locator('[data-menu-extra="custom"]').isVisible());
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
-      assert.match(await page.locator(".settings-version").innerText(),/V0.10.1/);
+      assert.match(await page.locator(".settings-version").innerText(),/V0.10.2/);
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.locator("#overlayShade").isVisible()));
       const centered=await page.locator(".keypad .number-key .key-glyph").evaluateAll(es=>es.every(e=>{const a=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<2;}));
       assert.ok(centered,"key glyph not centered");
@@ -99,14 +99,27 @@ async function test(engine, name) {
         assert.match(await page.locator("#extraResult").innerText(),/国庆节假期/);
         await page.locator(".countdown-delete").click();assert.equal(await page.locator(".countdown-entry").count(),0);
         await page.locator(".sheet-handle").click();
+        // Migration of the old single profile, plus two independent named records.
+        await page.evaluate(()=>{localStorage.removeItem(LIFE_PROFILES_KEY);localStorage.setItem("calclab-life-profile",JSON.stringify({values:["2000-01-01",80]}));});
         await functionButton.click();await page.locator('[data-menu-extra="life"]').click();
-        await page.locator('#extraFields [data-field="0"]').fill("2000-01-01");
+        assert.equal(await page.locator(".life-entry").count(),1);
+        assert.equal(await page.locator('#extraFields [data-field="0"]').inputValue(),"2000-01-01");
+        await page.locator('#extraFields [data-field="2"]').fill("自己");
         await page.locator(".life-save").click();assert.equal(await page.locator(".life-progress progress").count(),3);
+        await page.locator(".life-add").click();
+        await page.locator('#extraFields [data-field="2"]').fill("家人");
+        await page.locator('#extraFields [data-field="0"]').fill("2001-02-03");
+        await page.locator(".life-save").click();assert.equal(await page.locator(".life-entry").count(),2);
         await page.locator(".sheet-handle").click();await page.reload();
         await functionButton.click();await page.locator('[data-menu-extra="life"]').click();
+        assert.equal(await page.locator('#extraFields [data-field="2"]').inputValue(),"家人");
+        assert.equal(await page.locator('#extraFields [data-field="0"]').inputValue(),"2001-02-03");
+        await page.locator(".life-entry").filter({hasText:"自己"}).click();
         assert.equal(await page.locator('#extraFields [data-field="0"]').inputValue(),"2000-01-01");
         assert.match(await page.locator(".life-save").innerText(),/已保存/);
-        await page.locator(".life-clear").click();assert.equal(await page.locator('#extraFields [data-field="0"]').inputValue(),"");
+        page.once("dialog",d=>d.accept());await page.getByRole("button",{name:"移除 自己"}).click();
+        assert.equal(await page.locator(".life-entry").count(),1);
+        assert.equal(await page.locator('#extraFields [data-field="2"]').inputValue(),"家人");
         await page.locator(".sheet-handle").click();
         await functionButton.click();await page.locator('[data-menu-extra="rmb"]').click();
         await page.locator('#extraFields [data-field="0"]').click();for(const k of ["1","2",".","3","4"])await page.locator('[data-tool-key="'+k+'"]').click();
@@ -304,6 +317,8 @@ async function test(engine, name) {
         await page.waitForFunction(()=>functionMenu.hidden);
         await page.locator("#openHistoryBtn").click();
         await page.waitForFunction(()=>!overlayMotion.has(historyDialog));
+        assert.notEqual(await page.locator("#historyDialog").evaluate(e=>getComputedStyle(e).backdropFilter||getComputedStyle(e).webkitBackdropFilter),"none");
+        assert.ok(await page.locator("#overlayShade").evaluate(e=>e.classList.contains("history-glass-mode")));
         await page.locator("#clearHistoryBtn").click();
         await page.waitForFunction(()=>!overlayMotion.has(confirmDialog));
         assert.ok(await page.locator("#confirmDialog").isVisible());
