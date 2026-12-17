@@ -1,4 +1,4 @@
-/* V0.14.0: browser-owned top layer and focus. No shadow overlay stack. */
+/* V0.14.1: browser-owned top layer and focus. No shadow overlay stack. */
 const motionAllowed=()=>!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const supportsPopover=typeof HTMLElement.prototype.showPopover==="function";
 const popupIds=["functionMenu","sheetMoreMenu","calcContext"];
@@ -1328,7 +1328,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.14.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.14.1 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1461,8 +1461,6 @@ function applyDisplayPrefs(refresh=false){
     decimalSetting.value=displayPrefs.decimals;historySizeSetting.value=displayPrefs.historySize;groupingSetting.checked=displayPrefs.grouping;
     document.getElementById("decimalValue").textContent=displayPrefs.decimals+" 位";document.getElementById("historySizeValue").textContent=displayPrefs.historySize+"%";
     document.documentElement.style.setProperty("--history-scale",displayPrefs.historySize/100);
-    document.getElementById("historySizePreview").style.fontSize=16*displayPrefs.historySize/100+"px";
-    document.getElementById("historySizePreview").textContent=groupDisplay("1234")+" + 56 = "+formatNumber(1290);
     if(refresh){renderExpression();updateLiveResult();refreshHistory().catch(()=>{});}
 }
 decimalSetting.addEventListener("input",()=>{displayPrefs.decimals=+decimalSetting.value;settings.setItem("calclab-decimals",String(displayPrefs.decimals));applyDisplayPrefs(true);});
@@ -1705,7 +1703,7 @@ document.getElementById("closeFormulaHistory").onclick=()=>{formulaHistorySearch
 formulaHistorySearch.oninput=()=>{formulaHistoryLimit=50;renderFormulaHistory();};
 formulaHistoryDialog.addEventListener("close",()=>{if(formulaHistoryDialog.open)return;formulaHistoryRequest++;formulaHistoryTarget=null;formulaHistoryItems=[];formulaHistoryList.replaceChildren();});
 
-/* V0.14.0: explicit icon navigation and visual viewport-aware formula editor. */
+/* V0.14.1: explicit icon navigation and visual viewport-aware formula editor. */
 const libraryIconPaths={
     back:'<path d="m15 5-7 7 7 7"/>',
     edit:'<path d="m14 5 5 5M4 20l4.5-1 12-12-3.5-3.5-12 12L4 20Z"/>',
@@ -1799,17 +1797,19 @@ function managedHistoryRow(item){
     if(historySelecting){
         const box=uiEl("input","history-check");box.type="checkbox";box.checked=historySelected.has(item.id);box.setAttribute("aria-label","选择 "+historyExpression(item));box.onclick=e=>e.stopPropagation();box.onchange=()=>{box.checked?historySelected.add(item.id):historySelected.delete(item.id);syncHistorySelection();};row.append(box);
     }
-    const main=uiEl("div","history-main");main.append(uiEl("div","history-expression",historyExpression(item)),uiEl("div","history-time",timeText(item.createdAt)+" · "+historyCategoryNames[classifyHistory(item)]));
+    const main=uiEl("div","history-main"),expr=uiEl("div","history-expression",historyExpression(item)),meta=uiEl("div","history-time",timeText(item.createdAt)+(historyCategory.value==="all"?" · "+historyCategoryNames[classifyHistory(item)]:""));
+    main.append(expr,meta);
     if(item.note)main.append(uiEl("div","history-note",item.note));
-    const ans=uiEl("div","history-result",historyResult(item));row.append(main,ans);
+    const ans=uiEl("div","history-result",historyResult(item)),right=uiEl("div","history-right");right.append(ans);row.append(main,right);
     if(!historySelecting){
         const actions=uiEl("div","history-row-actions");
         const fav=libraryIcon("star",item.favorite?"取消收藏记录":"收藏记录",async()=>{try{await updateHistoryRecord(item.id,{favorite:!item.favorite});}catch{historyManageStatus.textContent="收藏保存失败";}},item.favorite===true);
         fav.classList.toggle("history-star-active",item.favorite===true);fav.setAttribute("aria-pressed",String(item.favorite===true));
         const note=libraryIcon("edit","编辑备注",()=>openHistoryNote(item)),del=libraryIcon("trash","删除记录",()=>{pendingHistoryDelete=[item.id];setHistoryConfirm(true);confirmDialog.showModal();focusPanel(confirmDialog);});
-        actions.append(fav,note,del);row.append(actions);
+        actions.append(fav,note,del);right.append(actions);
     }
-    row.onclick=e=>{if(e.target.closest("button,input"))return;if(historySelecting){historySelected.has(item.id)?historySelected.delete(item.id):historySelected.add(item.id);row.querySelector("input").checked=historySelected.has(item.id);syncHistorySelection();}else{historySearch.blur();restoreHistory(item);}};
+    row.onclick=e=>{if(e.target.closest("button,input")||Date.now()<historyHoldSuppressUntil)return;if(historySelecting){historySelected.has(item.id)?historySelected.delete(item.id):historySelected.add(item.id);row.querySelector("input").checked=historySelected.has(item.id);syncHistorySelection();}else{historySearch.blur();restoreHistory(item);}};
+    if(!historySelecting)bindHistoryPreview(row,item);
     return row;
 }
 function syncHistorySelection(){
@@ -1820,6 +1820,7 @@ function syncHistorySelection(){
     document.getElementById("historySelectAll").textContent=current.length&&current.every(i=>historySelected.has(i.id))?"取消全选":"全选";
 }
 function renderManagedHistory(){
+    hideHistoryHover();
     const items=filterManagedHistory(),scroll=document.getElementById("fullHistory"),top=scroll.scrollTop;
     document.getElementById("historyCount").textContent=items.length+" / "+managedHistory.length+" 条";
     document.getElementById("historySelection").hidden=!historySelecting;
@@ -1857,7 +1858,7 @@ document.getElementById("exportHistoryCsv").onclick=()=>{
 const BACKUP_KEYS=["calclab-decimals","calclab-history-size","calclab-grouping","calclab-angle-mode","calclab-memory","calclab-last-answer","calclab-countdowns","calclab-life-profiles","calclab-life-selected","calclab-life-profile","calclab-tool-prefs","calclab-formula-library"];
 const BACKUP_MAX=8*1024*1024;
 function backupSettings(){return Object.fromEntries(BACKUP_KEYS.map(k=>[k,localStorage.getItem(k)]));}
-async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.14.0",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
+async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.14.1",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
 function safeBackupTree(x,depth=0){
     if(depth>24)throw Error("备份嵌套层级过深");
     if(x===null||typeof x==="boolean")return;
@@ -1935,3 +1936,48 @@ restoreBackupBtn.onclick=async()=>{if(!pendingBackup||restoreBackupBtn.disabled)
     catch(e){backupStatus.textContent="恢复失败："+e.message;}
     finally{restoreBackupBtn.disabled=false;document.getElementById("chooseBackup").disabled=false;document.getElementById("exportBackup").disabled=false;}
 };
+
+/* V0.14.1: compact history, with a non-destructive full-record preview. */
+const historyHoverDetail=document.getElementById("historyHoverDetail"),historyDetailDialog=document.getElementById("historyDetailDialog");
+let historyHoldSuppressUntil=0,historyDetailItem=null,historyHold=null;
+function hideHistoryHover(){historyHoverDetail.hidden=true;}
+function historyDetailContent(root,item){
+    root.replaceChildren();
+    for(const [label,value] of [["公式",historyExpression(item)],["结果",historyResult(item)],...(item.note?[["备注",item.note]]:[])]){
+        const block=uiEl("div","history-detail-field");block.append(uiEl("div","history-detail-label",label),uiEl("div","history-detail-value",String(value)));root.append(block);
+    }
+}
+function showHistoryHover(row,item){
+    if(!historyDialog.open||historySelecting||historyDetailDialog.open||!row.isConnected)return;
+    const clipped=[...row.querySelectorAll(".history-expression,.history-result,.history-note")].some(el=>el.scrollWidth>el.clientWidth+1);
+    if(!clipped)return;
+    historyDetailContent(historyHoverDetail,item);historyHoverDetail.hidden=false;
+    const host=historyDialog.getBoundingClientRect(),r=row.getBoundingClientRect(),height=historyHoverDetail.offsetHeight;
+    historyHoverDetail.style.top=Math.max(8,Math.min(host.height-height-10,r.bottom-host.top+6))+"px";
+}
+function openHistoryDetail(item){
+    hideHistoryHover();historyDetailItem=item;historySearch.blur();
+    document.getElementById("historyDetailTime").textContent=dateGroup(item.createdAt)+" "+timeText(item.createdAt)+" · "+historyCategoryNames[classifyHistory(item)];
+    historyDetailContent(document.getElementById("historyDetailBody"),item);
+    if(!historyDetailDialog.open){historyDetailDialog.showModal();focusPanel(historyDetailDialog);}
+}
+function stopHistoryHold(){if(historyHold){clearTimeout(historyHold.timer);historyHold=null;}}
+function bindHistoryPreview(row,item){
+    row.tabIndex=0;row.setAttribute("aria-label",historyExpression(item)+" = "+historyResult(item)+"，按空格查看完整记录");
+    row.addEventListener("pointerenter",e=>{if(e.pointerType==="mouse")showHistoryHover(row,item);});
+    row.addEventListener("pointerleave",hideHistoryHover);
+    row.addEventListener("pointerdown",e=>{
+        if(e.target.closest("button,input")||!e.isPrimary||e.pointerType==="mouse")return;
+        stopHistoryHold();const hold={id:e.pointerId,x:e.clientX,y:e.clientY,timer:0};historyHold=hold;
+        hold.timer=setTimeout(()=>{if(historyHold!==hold||!row.isConnected||!historyDialog.open)return;historyHold=null;historyHoldSuppressUntil=Date.now()+700;openHistoryDetail(item);},480);
+    });
+    row.addEventListener("pointermove",e=>{if(historyHold?.id===e.pointerId&&Math.hypot(e.clientX-historyHold.x,e.clientY-historyHold.y)>9)stopHistoryHold();});
+    row.addEventListener("contextmenu",e=>{if(e.target.closest("button,input"))return;e.preventDefault();stopHistoryHold();historyHoldSuppressUntil=Date.now()+700;openHistoryDetail(item);});
+    row.addEventListener("keydown",e=>{if(e.target===row&&(e.key===" "||e.key==="Enter")){e.preventDefault();if(e.key===" ")openHistoryDetail(item);else restoreHistory(item);}});
+}
+for(const type of ["pointerup","pointercancel"])document.addEventListener(type,stopHistoryHold,true);
+document.getElementById("fullHistory").addEventListener("scroll",()=>{hideHistoryHover();stopHistoryHold();},{passive:true});
+document.addEventListener("pointerdown",()=>{historyHoldSuppressUntil=0;},true);
+document.getElementById("closeHistoryDetail").onclick=()=>historyDetailDialog.close();
+document.getElementById("reuseHistoryDetail").onclick=()=>{const item=historyDetailItem;historyDetailDialog.close();if(item)restoreHistory(item);};
+historyDialog.addEventListener("close",()=>{hideHistoryHover();stopHistoryHold();if(historyDetailDialog.open)historyDetailDialog.close();});
