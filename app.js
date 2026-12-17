@@ -1,97 +1,76 @@
-
-/* Single explicit overlay stack: no Safari native dialog top layer / focus restoration. */
-const overlayStack=[];
-const overlayShade=document.getElementById("overlayShade");
-const overlayPanels=[...document.querySelectorAll("[data-overlay]")];
-let previousMainFocus=null;
-const overlayMotion=new Map();
+/* V0.11.0: browser-owned top layer and focus. No shadow overlay stack. */
 const motionAllowed=()=>!matchMedia("(prefers-reduced-motion: reduce)").matches;
-/* Shared interruptible damped-spring motion, sampled once per animation.
-   Transform components preserve centered-dialog positioning. */
-function springProgress(t,overshoot=true){
-    if(t<=0)return 0;if(t>=1)return 1;
-    if(!overshoot)return (1-Math.exp(-7*t)*(1+7*t))/(1-Math.exp(-7)*8);
-    const response=x=>1-Math.exp(-8*x)*(Math.cos(6*x)+(8/6)*Math.sin(6*x));
-    return response(t)/response(1);
+const supportsPopover=typeof HTMLElement.prototype.showPopover==="function";
+const popupIds=["functionMenu","sheetMoreMenu"];
+function isPopupOpen(panel){return supportsPopover?panel.matches(":popover-open"):panel.open;}
+function openPopup(panel,trigger){
+    if(isPopupOpen(panel))return;
+    if(supportsPopover){try{panel.showPopover({source:trigger});}catch(e){if(e instanceof TypeError)panel.showPopover();else throw e;}}
+    else panel.showModal();
 }
-function springFrames(from,to,overshoot=true){
-    return Array.from({length:61},(_,i)=>{
-        const t=i/60,p=springProgress(t,overshoot),v=k=>from[k]+(to[k]-from[k])*p;
-        const frame={offset:t};
-        if("y" in from)frame.translate="0 "+v("y").toFixed(3)+"px";
-        if("scale" in from)frame.scale=String(Math.max(.01,v("scale")));
-        if("opacity" in from)frame.opacity=Math.max(0,Math.min(1,v("opacity")));
-        if("height" in from)frame.height=Math.max(0,v("height"))+"px";
-        if("pad" in from)frame.paddingTop=Math.max(0,v("pad"))+"px";
-        return frame;
-    });
+function closePopup(panel){if(isPopupOpen(panel)){if(supportsPopover)panel.hidePopover();else panel.close();}}
+function anyOverlayOpen(){return !!document.querySelector("dialog[open]")||popupIds.some(id=>isPopupOpen(document.getElementById(id)));}
+for(const id of popupIds){
+    const panel=document.getElementById(id);
+    if(!supportsPopover)panel.removeAttribute("popover");
 }
-function springAnimate(el,from,to,{duration=480,overshoot=true}={}){
-    if(!motionAllowed()||!el.animate)return null;
-    return el.animate(springFrames(from,to,overshoot),{duration,easing:"linear"});
-}
-const motionRest={y:0,scale:1,opacity:1};
-function readMotion(el){
-    const c=getComputedStyle(el),p=c.translate.split(" "),n=Number.parseFloat(c.scale);
-    return {y:p.length>1?parseFloat(p[1])||0:0,scale:Number.isFinite(n)?n:1,opacity:Number(c.opacity)||0};
-}
-function stopOverlayMotion(panel){
-    const anim=overlayMotion.get(panel);if(anim){overlayMotion.delete(panel);anim.cancel();}
-    panel.classList.remove("leaving");
-}
-function runOverlayMotion(panel,from,to,closing=false){
-    const simple=panel.matches("#functionMenu,#historyDialog,#settingsMenu");
-    // Native select itself is owned by iOS. Rich web panels use a short, monotonic transition instead.
-    const frame=m=>({translate:"0 "+m.y+"px",scale:String(m.scale),opacity:m.opacity});
-    const anim=simple?(motionAllowed()&&panel.animate?panel.animate([frame(from),frame(to)],{duration:closing?220:300,easing:closing?"cubic-bezier(.4,0,.6,1)":"cubic-bezier(.2,.75,.25,1)"}):null):springAnimate(panel,from,to,{duration:closing?340:480,overshoot:!closing});
-    if(!anim){if(closing)panel.hidden=true;panel.classList.remove("leaving");return;}
-    overlayMotion.set(panel,anim);
-    anim.onfinish=()=>{if(overlayMotion.get(panel)!==anim)return;overlayMotion.delete(panel);if(closing){panel.hidden=true;panel.classList.remove("leaving");}};
-}
-function overlaySync(){
-    const top=overlayStack.at(-1);
-    overlayShade.hidden=!top;
-    overlayShade.classList.toggle("glass-mode",!!top?.classList.contains("function-menu"));
-    overlayShade.classList.toggle("history-glass-mode",top?.id==="historyDialog");
-    document.querySelector(".app-shell").inert=!!top;
-    for(const panel of overlayPanels){
-        const isSheet=panel.classList.contains("tool-sheet"),isMenu=panel.classList.contains("function-menu");
-        if(panel===top){
-            const hidden=panel.hidden,interrupted=overlayMotion.has(panel)&&panel.classList.contains("leaving");
-            const from=interrupted?readMotion(panel):isSheet?{y:Math.min(120,innerHeight*.16),scale:1,opacity:.72}:isMenu?{y:3,scale:.97,opacity:0}:panel.id==="historyDialog"?{y:4,scale:.985,opacity:0}:{y:12,scale:.95,opacity:0};
-            if(hidden||interrupted)stopOverlayMotion(panel);
-            panel.hidden=false;panel.inert=false;panel.toggleAttribute("open",true);panel.setAttribute("aria-hidden","false");
-            if(hidden||interrupted)runOverlayMotion(panel,from,motionRest);
-        }else{
-            panel.inert=true;panel.toggleAttribute("open",false);panel.setAttribute("aria-hidden","true");
-            if(!top&&!panel.hidden&&!panel.classList.contains("leaving")){
-                const from=readMotion(panel);stopOverlayMotion(panel);panel.classList.add("leaving");
-                runOverlayMotion(panel,from,isSheet?{y:panel.offsetHeight,scale:1,opacity:.65}:isMenu?{y:3,scale:.97,opacity:0}:panel.id==="historyDialog"?{y:4,scale:.985,opacity:0}:{y:8,scale:.94,opacity:0},true);
-            }else if(top&&!panel.hidden){stopOverlayMotion(panel);panel.hidden=true;}
-        }
+function bindPopup(panel,trigger,prepare){
+    const sync=open=>trigger.setAttribute("aria-expanded",String(open));
+    if(supportsPopover){
+        panel.addEventListener("beforetoggle",e=>sync(e.newState==="open"));
+        trigger.addEventListener("click",()=>{if(!isPopupOpen(panel))prepare();});
+    }else{
+        trigger.removeAttribute("popovertarget");
+        trigger.addEventListener("click",()=>{if(isPopupOpen(panel)){closePopup(panel);sync(false);}else{prepare();openPopup(panel,trigger);sync(true);}});
+        panel.addEventListener("close",()=>sync(isPopupOpen(panel)));
     }
 }
-for(const panel of overlayPanels){
-    Object.defineProperty(panel,"open",{get:()=>overlayStack.includes(panel)});
-    panel.showModal=()=>{
-        if(overlayStack.at(-1)===panel)return;
-        if(!overlayStack.length)previousMainFocus=document.activeElement;
-        if(overlayStack.includes(panel))overlayStack.splice(overlayStack.indexOf(panel),1);
-        overlayStack.push(panel);overlaySync();panel.focus({preventScroll:true});
-    };
-    panel.close=()=>{
-        const i=overlayStack.indexOf(panel);if(i<0)return;
-        overlayStack.splice(i,1);overlaySync();panel.dispatchEvent(new Event("close"));
-        const top=overlayStack.at(-1);
-        if(top)top.focus({preventScroll:true});
-        else if(previousMainFocus?.isConnected){previousMainFocus.focus({preventScroll:true});previousMainFocus=null;}
-    };
+/* A light-dismiss tap must not also enter a digit or focus a tool field.
+   Native popover still owns the dismissal; the guard only consumes that same click. */
+let dismissTap=null;
+document.addEventListener("pointerdown",e=>{
+    dismissTap=null;
+    const id=[...popupIds].reverse().find(id=>isPopupOpen(document.getElementById(id)));
+    if(!id)return;
+    const panel=document.getElementById(id),trigger=document.getElementById(id==="functionMenu"?"openFunctionMenu":"extraMore");
+    const path=e.composedPath();
+    if(!path.includes(panel)&&!path.includes(trigger)){
+        dismissTap={panel,trigger};e.preventDefault();
+    }
+},true);
+document.addEventListener("pointercancel",()=>{dismissTap=null;},true);
+document.addEventListener("click",e=>{
+    if(!dismissTap)return;
+    const {panel,trigger}=dismissTap;dismissTap=null;
+    const path=e.composedPath();
+    if(path.includes(panel)||path.includes(trigger))return;
+    e.preventDefault();e.stopImmediatePropagation();closePopup(panel);
+},true);
+/* Modal backdrop click fallback: browsers own focus, modality and Escape.
+   Use a paired outside down/click, so dragging a field outside does not dismiss. */
+function outsidePanel(panel,e){const r=panel.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom;}
+for(const panel of document.querySelectorAll("dialog[data-overlay]")){
+    let outsideDown=false;
+    panel.addEventListener("pointerdown",e=>{outsideDown=e.target===panel&&outsidePanel(panel,e);});
+    panel.addEventListener("click",e=>{
+        if(outsideDown&&panel.open&&e.target===panel&&outsidePanel(panel,e)){e.preventDefault();panel.close();}
+        outsideDown=false;
+    });
 }
-function dismissTop(){const top=overlayStack.at(-1);if(top?.id==="extraDialog"&&document.getElementById("extraMore").getAttribute("aria-expanded")==="true"){setSheetMore(false);return;}if(top)top.close();}
-overlayShade.addEventListener("click",e=>{e.stopPropagation();dismissTop();});
-overlayShade.addEventListener("pointerdown",e=>e.stopPropagation());
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&overlayStack.length){e.preventDefault();e.stopImmediatePropagation();if(overlayStack.at(-1).id==="extraDialog"&&document.getElementById("extraMore").getAttribute("aria-expanded")==="true")setSheetMore(false);else if(overlayStack.at(-1).id==="extraDialog"&&!document.getElementById("toolKeyboard").hidden)closeToolKeyboard();else dismissTop();}},true);
-overlaySync();
+/* Only direct-manipulation restore and the specialized keypad need explicit motion.
+   A monotonic easing replaces sampled spring curves. */
+function animateGesture(el,from,to,{duration=260}={}){
+    if(!motionAllowed()||!el.animate)return null;
+    const frame=m=>{
+        const f={};
+        if("y" in m)f.translate="0 "+m.y+"px";
+        if("height" in m)f.height=Math.max(0,m.height)+"px";
+        if("pad" in m)f.paddingTop=Math.max(0,m.pad)+"px";
+        if("opacity" in m)f.opacity=m.opacity;
+        return f;
+    };
+    return el.animate([frame(from),frame(to)],{duration,easing:"cubic-bezier(.22,.75,.25,1)"});
+}
 
 const DB_NAME = "calclab";
 const DB_VERSION = 1;
@@ -699,7 +678,7 @@ document.getElementById("cancelClearBtn").addEventListener("click", e => {e.stop
 document.getElementById("confirmClearBtn").addEventListener("click", async e => {e.stopPropagation();if(!confirmDialog.open)return;const b=e.currentTarget;if(b.disabled)return;b.disabled=true;try{await clearHistory();}catch{showTransient("清空失败");}finally{b.disabled=false;confirmDialog.close();}});
 
 document.addEventListener("keydown", async e => {
-    if (calculatorPage.hidden || e.metaKey || e.ctrlKey || e.altKey || historyDialog.open || confirmDialog.open || document.getElementById("functionMenu").open || document.getElementById("extraDialog").open || ["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
+    if (calculatorPage.hidden || e.metaKey || e.ctrlKey || e.altKey || anyOverlayOpen() || ["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) return;
     if (/^[0-9.]$/.test(e.key)) { e.preventDefault(); insertValue(e.key); }
     else if (["+","-","*","/","^"] .includes(e.key)) { e.preventDefault(); insertValue(e.key); }
     else if (["%","(",")"].includes(e.key)) { e.preventDefault(); insertValue(e.key); }
@@ -824,7 +803,7 @@ function closeToolKeyboard(){
     stopKeyboardMotion();
     if(!toolKeyboard.hidden&&extraDialog.open&&motionAllowed()&&height>0){
         toolKeyboard.inert=true;
-        const a=springAnimate(toolKeyboard,{height,pad,y:0,opacity:1},{height:0,pad:0,y:12,opacity:0},{duration:330,overshoot:false});
+        const a=animateGesture(toolKeyboard,{height,pad,y:0,opacity:1},{height:0,pad:0,y:12,opacity:0},{duration:230});
         keyboardMotion=a;
         if(a)a.onfinish=()=>{if(keyboardMotion===a){keyboardMotion=null;toolKeyboard.hidden=true;toolKeyboard.inert=false;}};
         else{toolKeyboard.hidden=true;toolKeyboard.inert=false;}
@@ -847,7 +826,7 @@ function focusToolInput(inp){
     if(wasHidden){
         stopKeyboardMotion();toolKeyboard.hidden=false;toolKeyboard.inert=false;
         const height=toolKeyboard.offsetHeight,pad=parseFloat(getComputedStyle(toolKeyboard).paddingTop)||0;
-        const a=springAnimate(toolKeyboard,{height:oldH,pad:oldH?pad:0,y:14,opacity:oldH?1:.5},{height,pad,y:0,opacity:1},{duration:420,overshoot:false});
+        const a=animateGesture(toolKeyboard,{height:oldH,pad:oldH?pad:0,y:14,opacity:oldH?1:.5},{height,pad,y:0,opacity:1},{duration:270});
         keyboardMotion=a;if(a)a.onfinish=()=>{if(keyboardMotion===a){keyboardMotion=null;keepToolRowVisible(activeToolInput);}};
     }
     requestAnimationFrame(()=>keepToolRowVisible(inp));
@@ -855,22 +834,22 @@ function focusToolInput(inp){
 const unitTabs=document.getElementById("unitTabs"),sheetMoreMenu=document.getElementById("sheetMoreMenu"),extraMore=document.getElementById("extraMore");
 let unitKind="length",unitSource="km",unitRaw="1";
 const unitSessions=new Map();
-const sheetMoreDismiss=document.getElementById("sheetMoreDismiss");
-let moreMotion=null;
-function setSheetMore(open){
-    if(moreMotion){moreMotion.cancel();moreMotion=null;}
-    sheetMoreDismiss.hidden=!open;
-    if(!open)moreHighlight.clear();
-    extraMore.setAttribute("aria-expanded",String(open));
-    if(open){sheetMoreMenu.hidden=false;sheetMoreMenu.inert=false;moreMotion=springAnimate(sheetMoreMenu,{y:6,scale:.94,opacity:0},motionRest,{duration:440});}
-    else if(!sheetMoreMenu.hidden&&extraDialog.open&&motionAllowed()){
-        sheetMoreMenu.inert=true;const a=springAnimate(sheetMoreMenu,motionRest,{y:5,scale:.93,opacity:0},{duration:300,overshoot:false});moreMotion=a;
-        if(a)a.onfinish=()=>{if(moreMotion===a){sheetMoreMenu.hidden=true;moreMotion=null;}};
-        else sheetMoreMenu.hidden=true;
-    }else{sheetMoreMenu.hidden=true;sheetMoreMenu.inert=false;}
+
+function positionMoreMenu(){
+    const r=extraMore.getBoundingClientRect();
+    sheetMoreMenu.style.setProperty("--more-right",Math.max(8,innerWidth-r.right)+"px");
+    sheetMoreMenu.style.setProperty("--more-top",Math.max(8,r.bottom+7)+"px");
 }
-extraMore.addEventListener("click",()=>setSheetMore(extraMore.getAttribute("aria-expanded")!=="true"));
-sheetMoreDismiss.addEventListener("click",e=>{e.stopPropagation();setSheetMore(false);});
+function setSheetMore(open){
+    if(open){positionMoreMenu();openPopup(sheetMoreMenu,extraMore);}
+    else closePopup(sheetMoreMenu);
+    if(!supportsPopover)extraMore.setAttribute("aria-expanded",String(isPopupOpen(sheetMoreMenu)));
+}
+bindPopup(sheetMoreMenu,extraMore,positionMoreMenu);
+extraDialog.addEventListener("cancel",e=>{
+    if(isPopupOpen(sheetMoreMenu)){e.preventDefault();closePopup(sheetMoreMenu);}
+    else if(!toolKeyboard.hidden){e.preventDefault();closeToolKeyboard();}
+});
 function renderUnitTabs(){
     unitTabs.replaceChildren(...unitCategories.map(([id,name])=>{
         const b=document.createElement("button");b.type="button";b.dataset.unitKind=id;b.textContent=name;b.setAttribute("aria-pressed",String(id===unitKind));
@@ -1019,7 +998,7 @@ function toolKey(k){
 }
 toolKeyboard.querySelectorAll("[data-tool-key]").forEach(b=>b.addEventListener("click",()=>toolKey(b.dataset.toolKey)));
 extraDialog.addEventListener("keydown",e=>{if(!activeToolInput||e.ctrlKey||e.metaKey||e.altKey)return;const key=e.key==="Backspace"?"←":e.key==="Enter"?"完成":e.key==="-"?"+/-":e.key==="Delete"?"C":e.key;if(/^[0-9.]$/.test(key)||["←","完成","+/-","C"].includes(key)){e.preventDefault();toolKey(key);}});
-extraDialog.addEventListener("close",()=>{closeToolKeyboard();setSheetMore(false);extraDialog.style.translate="";if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}sheetDrag=null;});
+extraDialog.addEventListener("close",()=>{if(extraDialog.open)return;closeToolKeyboard();setSheetMore(false);extraDialog.style.translate="";if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}sheetDrag=null;});
 /* Direct manipulation: no easing while the finger is moving. */
 const sheetHandle=extraDialog.querySelector(".sheet-handle"),sheetHead=extraDialog.querySelector(".sheet-head");
 let sheetDrag=null,suppressHandleClick=false,sheetRestore=null;
@@ -1029,7 +1008,6 @@ function beginSheetDrag(e){
     if(e.currentTarget===sheetHead&&e.target.closest("button"))return;
     if(e.button!==0&&e.pointerType==="mouse")return;
     if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}
-    stopOverlayMotion(extraDialog);
     sheetDrag={id:e.pointerId,y:e.clientY,t:performance.now(),lastY:e.clientY,lastT:performance.now(),velocity:0,offset:0};suppressHandleClick=false;
     e.currentTarget.setPointerCapture?.(e.pointerId);
 }
@@ -1050,7 +1028,7 @@ function finishSheetDrag(e){
         extraDialog.close();extraDialog.style.translate="";
     }else{
         extraDialog.style.translate="";
-        if(Math.abs(offset)>3){suppressHandleClick=true;sheetRestore=springAnimate(extraDialog,{y:offset},{y:0},{duration:500});}
+        if(Math.abs(offset)>3){suppressHandleClick=true;sheetRestore=animateGesture(extraDialog,{y:offset},{y:0},{duration:280});}
     }
 }
 for(const target of [sheetHandle,sheetHead]){
@@ -1096,7 +1074,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncAppHei
 /* Single entry point for calculator modes and all tools. */
 const functionMenu=document.getElementById("functionMenu");
 const functionTrigger=document.getElementById("openFunctionMenu");
-function showFunctionMenu(){
+function positionFunctionMenu(){
     const r=functionTrigger.getBoundingClientRect();
     const w=window.innerWidth,h=appFrame.getBoundingClientRect().bottom;
     const safeTop=parseFloat(getComputedStyle(document.querySelector(".mobile-calculator")).paddingTop)||0;
@@ -1105,18 +1083,15 @@ function showFunctionMenu(){
     const available=Math.max(145,edge-safeTop-10);
     const targetHeight=Math.min(560,Math.round(h*.62),available);
     const scroll=functionMenu.querySelector(".function-scroll");
-    resetMenuRubber();scroll.scrollTop=0;
+    scroll.scrollTop=0;
     functionMenu.style.setProperty("--menu-right",Math.max(8,w-r.right)+"px");
     functionMenu.style.setProperty("--menu-bottom",bottom+"px");
     functionMenu.style.setProperty("--menu-height",targetHeight+"px");
-    functionMenu.showModal();
-    requestAnimationFrame(()=>showScrollIndicator());
-    functionTrigger.setAttribute("aria-expanded","true");
 }
-functionTrigger.addEventListener("click",()=>{if(functionMenu.open)functionMenu.close();else showFunctionMenu();});
-functionMenu.addEventListener("close",()=>functionTrigger.setAttribute("aria-expanded","false"));
+function showFunctionMenu(){positionFunctionMenu();openPopup(functionMenu,functionTrigger);}
+bindPopup(functionMenu,functionTrigger,positionFunctionMenu);
 
-document.querySelectorAll("[data-menu-extra]").forEach(b=>b.addEventListener("click",()=>{functionMenu.close();openExtra(b.dataset.menuExtra);}));
+document.querySelectorAll("[data-menu-extra]").forEach(b=>b.addEventListener("click",()=>{closePopup(functionMenu);openExtra(b.dataset.menuExtra);}));
 document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
     const button=e.currentTarget;if(button.disabled)return;button.disabled=true;
     const status=button.querySelector("small");status.textContent="检查中";
@@ -1141,7 +1116,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.10.2 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.11.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1152,57 +1127,13 @@ settingsTrigger.addEventListener("click",()=>{
     const r=functionMenu.getBoundingClientRect();
     settingsMenu.style.setProperty("--settings-top",Math.max(12,r.top)+"px");
     settingsMenu.style.setProperty("--menu-right",Math.max(8,innerWidth-r.right)+"px");
-    functionMenu.close();settingsMenu.showModal();settingsTrigger.setAttribute("aria-expanded","true");
+    closePopup(functionMenu);settingsMenu.showModal();settingsTrigger.setAttribute("aria-expanded","true");
 });
-settingsMenu.addEventListener("close",()=>settingsTrigger.setAttribute("aria-expanded","false"));
+settingsMenu.addEventListener("close",()=>settingsTrigger.setAttribute("aria-expanded",String(settingsMenu.open)));
 document.getElementById("closeSettingsBtn").addEventListener("click",()=>settingsMenu.close());
 
-/* Shared elastic scroll edges for every floating scroll area.
-   Native inertial scrolling stays in charge between the edges. */
-function installElasticScroll(sc,content){
-    let start=null,offset=0,motion=null;
-    function reset(animate=false){
-        start=null;if(motion){motion.cancel();motion=null;}
-        const from=offset;offset=0;content.style.translate="";
-        if(sc.classList.contains("function-scroll"))functionMenu.style.transform="";
-        if(animate&&from)motion=springAnimate(content,{y:from},{y:0},{duration:500});
-    }
-    sc.classList.add("elastic-scroll");
-    sc.addEventListener("touchstart",e=>{
-        reset();if(e.touches.length!==1)return;
-        start={y:e.touches[0].clientY,x:e.touches[0].clientX,edgeY:null,active:false};
-    },{passive:true});
-    sc.addEventListener("touchmove",e=>{
-        if(!start||e.touches.length!==1||!motionAllowed())return;
-        const y=e.touches[0].clientY,dy=y-start.y,dx=e.touches[0].clientX-start.x;
-        if(!start.active&&(Math.abs(dy)<7||Math.abs(dy)<Math.abs(dx)))return;
-        const atTop=sc.scrollTop<=1,atBottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-1;
-        if(!start.active){
-            if(!((atTop&&dy>0)||(atBottom&&dy<0))||!e.cancelable)return;
-            start.active=true;start.edgeY=start.y;start.direction=dy>0?1:-1;
-        }
-        if(!e.cancelable)return;
-        e.preventDefault();
-        const delta=y-start.edgeY;
-        offset=Math.sign(delta)===start.direction?rubberDistance(delta):0;
-        content.style.translate="0 "+offset+"px";
-        if(sc===functionScroll){functionMenu.style.transform="scaleX("+(1-Math.min(.025,Math.abs(offset)*.00065))+")";}
-    },{passive:false});
-    sc.addEventListener("touchend",()=>reset(true),{passive:true});
-    sc.addEventListener("touchcancel",()=>reset(true),{passive:true});
-    return {reset,get offset(){return offset;}};
-}
-const functionScroll=functionMenu.querySelector(".function-scroll"),functionContent=functionMenu.querySelector(".function-menu-content");
-const menuElastic=installElasticScroll(functionScroll,functionContent);
-function resetMenuRubber(){menuElastic.reset();functionMenu.style.transform="";}
-const elasticAreas=[
-    [functionMenu,menuElastic],
-    [settingsMenu,installElasticScroll(settingsMenu.querySelector(".menu-list"),settingsMenu.querySelector(".settings-scroll-content"))],
-    [extraDialog,installElasticScroll(extraDialog.querySelector(".sheet-body"),extraDialog.querySelector(".sheet-scroll-content"))],
-    [historyDialog,installElasticScroll(document.getElementById("fullHistory"),fullHistoryEl)]
-];
-for(const [panel,elastic] of elasticAreas)panel.addEventListener("close",()=>elastic.reset());
-
+/* Native scrolling: no non-passive touchmove on ordinary scroll areas. */
+const functionScroll=functionMenu.querySelector(".function-scroll");
 /* A horizontal gesture changes converter categories; native vertical scrolling stays intact. */
 const unitSwipeArea=extraDialog.querySelector(".sheet-body");
 let unitSwipe=null,unitSwipeBlockUntil=0;
@@ -1232,50 +1163,7 @@ function endUnitSwipe(e){
 unitSwipeArea.addEventListener("touchend",endUnitSwipe,{passive:true,capture:true});
 unitSwipeArea.addEventListener("touchcancel",endUnitSwipe,{passive:true,capture:true});
 unitSwipeArea.addEventListener("click",e=>{if(activeExtra==="unit"&&e.isTrusted&&performance.now()<unitSwipeBlockUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
-extraDialog.addEventListener("close",()=>{unitSwipe=null;extraFields.style.transform="";unitSwipeBlockUntil=0;});
-
-/* One moving translucent selection under menu items. Touch highlights on contact;
-   vertical scrolling clears the selection instead of accidentally activating a row. */
-function installMenuHighlight(root,content){
-    const indicator=document.createElement("div");indicator.className="menu-selection-glass";indicator.setAttribute("aria-hidden","true");content.prepend(indicator);content.classList.add("menu-selection-host");
-    let selected=null,touch=null,blockUntil=0;
-    const buttonAt=(x,y)=>{const b=document.elementFromPoint(x,y)?.closest("button:not(:disabled)");return b&&content.contains(b)?b:null;};
-    function paint(b){
-        if(!b||!content.contains(b)){indicator.classList.remove("visible");selected=null;return;}
-        const a=b.getBoundingClientRect(),r=content.getBoundingClientRect();
-        if(!a.width||!a.height)return;
-        indicator.style.width=a.width+"px";indicator.style.height=a.height+"px";indicator.style.transform="translate("+(a.left-r.left-content.clientLeft)+"px,"+(a.top-r.top-content.clientTop)+"px)";
-        indicator.classList.add("visible");selected=b;
-    }
-    root.addEventListener("pointermove",e=>{if(e.pointerType==="mouse"||e.pointerType==="pen")paint(buttonAt(e.clientX,e.clientY));});
-    root.addEventListener("pointerleave",()=>{if(!touch)paint(null);});
-    root.addEventListener("focusin",e=>{if(e.target.matches("button:focus-visible"))paint(e.target);});
-    root.addEventListener("focusout",()=>{if(!touch)paint(null);});
-    root.addEventListener("touchstart",e=>{
-        if(e.touches.length!==1){touch=null;paint(null);return;}
-        const p=e.touches[0],b=buttonAt(p.clientX,p.clientY);
-        touch={x:p.clientX,y:p.clientY,t:performance.now(),button:b,slide:false,scroll:false};paint(b);
-    },{passive:true,capture:true});
-    root.addEventListener("touchmove",e=>{
-        if(!touch||e.touches.length!==1)return;const p=e.touches[0],distance=Math.hypot(p.clientX-touch.x,p.clientY-touch.y);
-        if(distance<9&&!touch.slide)return;
-        if(!touch.slide&&!touch.scroll){if(touch.button&&performance.now()-touch.t>=240&&e.cancelable)touch.slide=true;else touch.scroll=true;}
-        if(touch.scroll){paint(null);return;}
-        if(e.cancelable)e.preventDefault();e.stopPropagation();paint(buttonAt(p.clientX,p.clientY));
-    },{passive:false,capture:true});
-    function finish(e){
-        const b=selected,slide=touch?.slide;touch=null;paint(null);
-        if(slide&&e.type==="touchend"&&b){blockUntil=performance.now()+400;b.click();}
-    }
-    root.addEventListener("touchend",finish,{passive:true,capture:true});root.addEventListener("touchcancel",finish,{passive:true,capture:true});
-    root.addEventListener("click",e=>{if(e.isTrusted&&performance.now()<blockUntil){e.preventDefault();e.stopImmediatePropagation();}},{capture:true});
-    root.addEventListener("close",()=>{touch=null;paint(null);});
-    return {clear:()=>{touch=null;paint(null);}};
-}
-const mainMenuHighlight=installMenuHighlight(functionMenu,functionContent);
-const settingsHighlight=installMenuHighlight(settingsMenu,settingsMenu.querySelector(".settings-scroll-content"));
-const moreHighlight=installMenuHighlight(sheetMoreMenu,sheetMoreMenu);
-extraDialog.addEventListener("close",()=>moreHighlight.clear());
+extraDialog.addEventListener("close",()=>{if(extraDialog.open)return;unitSwipe=null;extraFields.style.transform="";unitSwipeBlockUntil=0;});
 
 /* Local countdown dashboard and progress card. */
 const toolSupplement=document.getElementById("toolSupplement");
@@ -1370,18 +1258,6 @@ historySizeSetting.addEventListener("input",()=>{displayPrefs.historySize=+histo
 groupingSetting.addEventListener("change",()=>{displayPrefs.grouping=groupingSetting.checked;settings.setItem("calclab-grouping",String(displayPrefs.grouping));applyDisplayPrefs(true);});
 applyDisplayPrefs();
 
-/* Transient iOS-like scrollbar, outside the elastic content. */
-function installMenuScrollbar(menu,sc){
-    const rail=document.createElement("div");rail.className="menu-scroll-rail";rail.setAttribute("aria-hidden","true");const thumb=document.createElement("div");rail.append(thumb);menu.append(rail);let timer;
-    function update(){
-        if(menu.hidden)return;const height=sc.clientHeight,total=sc.scrollHeight;if(total<=height+1){rail.classList.remove("visible");return;}
-        const track=Math.max(1,height-12),size=Math.max(24,track*height/total);thumb.style.height=size+"px";thumb.style.transform="translateY("+Math.max(0,Math.min(track-size,sc.scrollTop/(total-height)*(track-size)))+"px)";
-        rail.classList.add("visible");clearTimeout(timer);timer=setTimeout(()=>rail.classList.remove("visible"),850);
-    }
-    sc.addEventListener("scroll",update,{passive:true});sc.addEventListener("touchstart",update,{passive:true});sc.addEventListener("touchmove",update,{passive:true});menu.addEventListener("close",()=>{clearTimeout(timer);rail.classList.remove("visible");});return update;
-}
-const showScrollIndicator=installMenuScrollbar(functionMenu,functionScroll);
-
 /* Long-press anywhere on the tool's content (except native controls/keyboard), then drag down.
    Ordinary taps and scrolling are unchanged; unit horizontal swipes keep their priority. */
 let bodyHold=null,bodyBlockUntil=0;
@@ -1396,9 +1272,7 @@ function holdMove(e){
     if(!bodyHold.dragging){
         if(Math.hypot(dx,dy)<7)return;
         if(performance.now()-bodyHold.t<260||dy<0||Math.abs(dx)>dy*.7||e.cancelable===false){bodyHold.cancel=true;return;}
-        bodyHold.dragging=true;stopOverlayMotion(extraDialog);if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}unitSwipe=null;
-        // Clear any competing scroll-edge offset.
-        const elastic=elasticAreas.find(x=>x[0]===extraDialog)?.[1];elastic?.reset();
+        bodyHold.dragging=true;if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}unitSwipe=null;
     }
     if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();
     bodyHold.offset=Math.max(0,Math.min(dy,extraDialog.offsetHeight));extraDialog.style.translate="0 "+bodyHold.offset+"px";
@@ -1407,7 +1281,7 @@ function holdEnd(e){
     if(!bodyHold)return;const h=bodyHold;bodyHold=null;if(!h.dragging)return;
     e.stopImmediatePropagation();bodyBlockUntil=performance.now()+500;
     if(!e.type.includes("cancel")&&h.offset>90){extraDialog.close();extraDialog.style.translate="";}
-    else{extraDialog.style.translate="";sheetRestore=springAnimate(extraDialog,{y:h.offset},{y:0},{duration:480});}
+    else{extraDialog.style.translate="";sheetRestore=animateGesture(extraDialog,{y:h.offset},{y:0},{duration:280});}
 }
 sheetBody.addEventListener("touchstart",holdStart,{capture:true,passive:true});
 sheetBody.addEventListener("touchmove",holdMove,{capture:true,passive:false});
@@ -1417,7 +1291,7 @@ sheetBody.addEventListener("pointerdown",e=>{if(e.pointerType==="mouse")holdStar
 window.addEventListener("pointermove",e=>{if(e.pointerType==="mouse"&&bodyHold)holdMove(e);},true);
 window.addEventListener("pointerup",e=>{if(e.pointerType==="mouse")holdEnd(e);},true);
 sheetBody.addEventListener("click",e=>{if(performance.now()<bodyBlockUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
-extraDialog.addEventListener("close",()=>{bodyHold=null;});
+extraDialog.addEventListener("close",()=>{if(!extraDialog.open)bodyHold=null;});
 
 let lifeRefreshDate=todayISO();
 setInterval(()=>{if(extraDialog.open&&activeExtra==="life"&&!document.hidden&&todayISO()!==lifeRefreshDate){lifeRefreshDate=todayISO();calcExtra();}},1000);

@@ -303,9 +303,9 @@ button{touch-action:manipulation;} .key,.science-grid button{user-select:none;-w
 /* V0.9.1: explicit overlay and touch ownership, independent of native dialog geometry. */
 #overlayShade{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.58);touch-action:none;}
 [data-overlay]{position:fixed;z-index:1001;box-sizing:border-box;outline:none;isolation:isolate;pointer-events:auto;}
-[data-overlay][hidden],#overlayShade[hidden]{display:none!important;}
-[data-overlay]:not([hidden]){display:block;}
-.function-menu:not([hidden]){display:flex;}
+[data-overlay][hidden],[data-unused-shade][hidden]{display:none!important;}
+
+
 .history-dialog{inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;max-width:calc(100vw - 24px);}
 .confirm-dialog{inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;width:min(340px,calc(100vw - 32px));max-width:none;}
 .confirm-card button{min-height:48px;touch-action:manipulation;}
@@ -589,3 +589,40 @@ button{touch-action:manipulation;} .key,.science-grid button{user-select:none;-w
 .life-card .countdown-name{font-size:16px;}
 .life-entry[aria-pressed=true] .countdown-name{color:#ffb544;}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#historyDialog,#functionMenu{background:rgba(33,33,36,.96);}}
+
+/* V0.11.0: native top-layer popovers and modal dialogs.
+   WebKit owns light dismissal, focus, modal inertness and scroll physics. */
+dialog[data-overlay]{position:fixed;box-sizing:border-box;outline:none;}
+dialog[data-overlay]:not([open]),#sheetMoreMenu:not([open]){display:none;}
+dialog[data-overlay][open]{display:block;}
+#functionMenu[open],#settingsMenu[open]{display:flex;flex-direction:column;}
+#sheetMoreMenu[open]{display:block;}
+@supports selector(:popover-open){
+  dialog[popover]:popover-open{display:block;}
+  #functionMenu:popover-open{display:flex;flex-direction:column;}
+  dialog[popover]:not(:popover-open){display:none;}
+}
+#sheetMoreMenu{position:fixed;inset:var(--more-top,80px) var(--more-right,16px) auto auto;margin:0;width:max-content;max-width:calc(100vw - 16px);color:#f5f5f7;background:rgba(52,52,56,.83);-webkit-backdrop-filter:blur(20px) saturate(140%);backdrop-filter:blur(20px) saturate(140%);}
+#sheetMoreMenu::backdrop,#functionMenu::backdrop{background:transparent;pointer-events:none;}
+#historyDialog::backdrop{background:rgba(0,0,0,.14);backdrop-filter:none;-webkit-backdrop-filter:none;}
+#settingsMenu::backdrop{background:rgba(0,0,0,.14);}
+#confirmDialog::backdrop{background:rgba(0,0,0,.38);backdrop-filter:none;}
+#extraDialog::backdrop{background:rgba(0,0,0,.38);}
+#functionMenu .function-scroll,#settingsMenu .menu-list,#fullHistory,.sheet-body{
+  scrollbar-width:thin;scrollbar-color:#ffffff70 transparent;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;
+}
+#functionMenu .menu-list::-webkit-scrollbar,#settingsMenu .menu-list::-webkit-scrollbar,#fullHistory::-webkit-scrollbar,.sheet-body::-webkit-scrollbar{display:block;width:4px;}
+#functionMenu .menu-list::-webkit-scrollbar-thumb,#settingsMenu .menu-list::-webkit-scrollbar-thumb,#fullHistory::-webkit-scrollbar-thumb,.sheet-body::-webkit-scrollbar-thumb{background:#ffffff65;border-radius:5px;}
+#functionMenu .function-items>button:active,#functionMenu .menu-shortcut:active,.settings-menu .menu-list button:active,.sheet-more-menu button:active{background:#ffffff1a;}
+@media(hover:hover){#functionMenu button:not(:disabled):hover,#settingsMenu button:not(:disabled):hover,.sheet-more-menu button:hover{background:#ffffff17;}}
+#functionMenu button:focus-visible,#settingsMenu button:focus-visible,.sheet-more-menu button:focus-visible{outline:2px solid #ffffff66;outline-offset:-2px;background:#ffffff12;}
+#functionMenu,#settingsMenu,#historyDialog,#confirmDialog,#extraDialog,#sheetMoreMenu{transition:none;}
+@keyframes nativeGlassIn{from{opacity:0;scale:.985;}to{opacity:1;scale:1;}}
+@keyframes nativeSheetIn{from{opacity:.65;}to{opacity:1;}}
+@media(prefers-reduced-motion:no-preference){
+  #functionMenu[open],#settingsMenu[open],#historyDialog[open],#confirmDialog[open],#sheetMoreMenu[open]{animation:nativeGlassIn 180ms cubic-bezier(.2,.7,.25,1);}
+  #extraDialog[open]{animation:nativeSheetIn 180ms ease-out;}
+  @supports selector(:popover-open){#functionMenu:popover-open,#sheetMoreMenu:popover-open{animation:nativeGlassIn 180ms cubic-bezier(.2,.7,.25,1);}}
+}
+/* Native form controls keep their own system-rendered menus. */
+.sheet-control select,.sheet-control input[type=date],.sheet-control input[type=time]{color-scheme:dark;}

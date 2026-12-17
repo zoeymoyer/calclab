@@ -7,15 +7,15 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="CalcLab">
-    <title>CalcLab V0.10.2</title>
+    <title>CalcLab V0.11.0</title>
     
     
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" href="./icons/icon-192.png">
-    <link rel="stylesheet" href="./style.css?v=0.10.2-r2">
+    <link rel="stylesheet" href="./style.css?v=0.11.0">
 </head>
 <body>
-    <div class="desktop-version">V0.10.2</div>
+    <div class="desktop-version">V0.11.0</div>
     <main class="app-shell">
         <section id="calculatorPage" class="calculator-page">
             <div class="mobile-calculator">
@@ -84,7 +84,7 @@
                     <button class="key number-key" type="button" data-insert="5"><span class="key-glyph">5</span></button>
                     <button class="key number-key" type="button" data-insert="6"><span class="key-glyph">6</span></button>
                     <button class="key operator-key" type="button" data-insert="×"><svg class="centered-glyph" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="square" stroke-linejoin="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-                    <button class="key dark-key icon-key" type="button" id="openFunctionMenu" aria-label="计算功能" aria-haspopup="dialog" aria-expanded="false"><svg class="centered-glyph" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M8 6h8v3H8z" fill="currentColor" stroke="none"/><path d="M9 12h.01M15 12h.01M9 15h.01M15 15h.01M9 18h.01M15 18h.01" stroke-width="2.5"/></svg></button>
+                    <button class="key dark-key icon-key" type="button" id="openFunctionMenu" aria-label="计算功能" aria-haspopup="dialog" aria-expanded="false" popovertarget="functionMenu"><svg class="centered-glyph" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M8 6h8v3H8z" fill="currentColor" stroke="none"/><path d="M9 12h.01M15 12h.01M9 15h.01M15 15h.01M9 18h.01M15 18h.01" stroke-width="2.5"/></svg></button>
 
                     <button class="key number-key" type="button" data-insert="1"><span class="key-glyph">1</span></button>
                     <button class="key number-key" type="button" data-insert="2"><span class="key-glyph">2</span></button>
@@ -110,9 +110,7 @@
         </section>
 
     </main>
-
-    <div id="overlayShade" hidden aria-hidden="true"></div>
-    <div id="functionMenu" class="function-menu" aria-label="计算功能" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
+    <dialog id="functionMenu" class="function-menu" aria-label="计算功能" popover="auto" tabindex="-1" data-overlay>
   <div class="menu-list function-scroll"><div class="function-menu-content">
   <div class="function-menu-top">
     <button type="button" data-menu-extra="custom" class="menu-shortcut"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5zM8 12h8m-4-4v8"/></svg><span>自定义公式</span></button>
@@ -141,11 +139,11 @@
     <button type="button" data-menu-extra="rmb"><svg class="tool-menu-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m9 8 3 4 3-4m-3 4v4m-3-3h6m-6 2h6"/></svg>人民币大写</button>
 
   </div></div></div>
-</div>
-    <div id="settingsMenu" class="function-menu settings-menu" aria-label="设置" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
+</dialog>
+    <dialog id="settingsMenu" class="function-menu settings-menu" aria-label="设置" data-overlay closedby="closerequest">
       <div class="settings-heading"><strong>设置</strong><button id="closeSettingsBtn" type="button" aria-label="关闭设置">×</button></div>
       <div class="menu-list">
-        <div class="settings-scroll-content"><div class="settings-version">当前版本 <strong>V0.10.2</strong></div>
+        <div class="settings-scroll-content"><div class="settings-version">当前版本 <strong>V0.11.0</strong></div>
     <div class="pref-group">
   <div class="pref-row"><label for="decimalSetting">结果最多小数位</label><output id="decimalValue">12 位</output></div>
   <input id="decimalSetting" type="range" min="0" max="12" step="1" value="12" aria-label="结果最多小数位">
@@ -156,16 +154,15 @@
   <p class="pref-note">只改变显示精度，不改变运算精度。金额、利率等专用结果保留各自口径。</p>
 </div>
     <button type="button" id="layoutInfoBtn"><span>⌗</span>布局信息 <small id="layoutInfoText"></small></button>
-    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.10.2</small></button>
+    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.11.0</small></button>
         <div class="settings-note">计算历史保存在本机。检查更新不会清除历史。</div></div>
       </div>
-    </div>
-    <div id="extraDialog" class="tool-sheet" aria-labelledby="extraTitle" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
+    </dialog>
+    <dialog id="extraDialog" class="tool-sheet" aria-labelledby="extraTitle" data-overlay closedby="closerequest">
   <div class="sheet-frame">
     <button type="button" class="sheet-handle" aria-label="收起工具"></button>
-    <header class="sheet-head"><h2 id="extraTitle"></h2><button id="extraMore" class="sheet-close" type="button" aria-label="更多操作" aria-expanded="false">•••</button></header>
-    <div id="sheetMoreDismiss" hidden aria-hidden="true"></div>
-    <div id="sheetMoreMenu" class="sheet-more-menu" hidden><button id="extraSave" type="button">保存记录</button><button id="extraCopy" type="button">复制结果</button></div>
+    <header class="sheet-head"><h2 id="extraTitle"></h2><button id="extraMore" class="sheet-close" type="button" aria-label="更多操作" aria-expanded="false" popovertarget="sheetMoreMenu" aria-haspopup="dialog">•••</button></header>
+    <dialog id="sheetMoreMenu" class="sheet-more-menu" popover="auto" aria-label="更多操作"><button id="extraSave" type="button">保存记录</button><button id="extraCopy" type="button">复制结果</button></dialog>
     <div id="unitTabs" class="unit-tabs" hidden aria-label="换算类别"></div>
     <div class="sheet-body"><div class="sheet-scroll-content">
       <div id="extraFields" class="sheet-group"></div>
@@ -181,19 +178,19 @@
       </div>
     </div>
   </div>
-</div>
-    <div id="historyDialog" class="history-dialog" aria-label="计算历史" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
+</dialog>
+    <dialog id="historyDialog" class="history-dialog" aria-label="计算历史" data-overlay closedby="closerequest">
         <div class="dialog-card">
             <div class="dialog-head"><div><h2>计算历史</h2><p id="storageInfo">本地保存 · 自动保留最近 1000 条</p></div><button id="closeHistoryBtn" type="button" aria-label="关闭">×</button></div>
             <div class="history-actions"><button id="clearHistoryBtn" type="button">清空历史记录</button></div>
             <div id="fullHistory" class="full-history"><div id="fullHistoryContent"></div></div>
         </div>
-    </div>
+    </dialog>
 
-    <div id="confirmDialog" class="confirm-dialog" aria-label="清空历史确认" role="dialog" aria-modal="true" hidden tabindex="-1" data-overlay>
+    <dialog id="confirmDialog" class="confirm-dialog" aria-label="清空历史确认" data-overlay closedby="closerequest">
         <div class="confirm-card"><h2>清空全部历史？</h2><p>只删除本设备中的 CalcLab 历史记录，此操作不可撤销。</p><div><button id="cancelClearBtn" type="button">取消</button><button id="confirmClearBtn" class="danger" type="button">确认清空</button></div></div>
-    </div>
+    </dialog>
 
-    <script src="./app.js?v=0.10.2-r2"></script>
+    <script src="./app.js?v=0.11.0"></script>
 </body>
 </html>
