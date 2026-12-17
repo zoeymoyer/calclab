@@ -1,4 +1,4 @@
-/* V0.14.2: browser-owned top layer and focus. No shadow overlay stack. */
+/* V0.14.3: browser-owned top layer and focus. No shadow overlay stack. */
 const motionAllowed=()=>!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const supportsPopover=typeof HTMLElement.prototype.showPopover==="function";
 const popupIds=["functionMenu","sheetMoreMenu","calcContext"];
@@ -623,7 +623,7 @@ async function commitCalculation() {
 
 function dateGroup(timestamp) {
     const d = new Date(timestamp), now = new Date();
-    const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const day = x => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
     const diff = Math.round((day(now) - day(d)) / 86400000);
     if (diff === 0) return "今日";
     if (diff === 1) return "昨日";
@@ -1342,7 +1342,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.14.2 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.14.3 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1717,7 +1717,7 @@ document.getElementById("closeFormulaHistory").onclick=()=>{formulaHistorySearch
 formulaHistorySearch.oninput=()=>{formulaHistoryLimit=50;renderFormulaHistory();};
 formulaHistoryDialog.addEventListener("close",()=>{if(formulaHistoryDialog.open)return;formulaHistoryRequest++;formulaHistoryTarget=null;formulaHistoryItems=[];formulaHistoryList.replaceChildren();});
 
-/* V0.14.2: explicit icon navigation and visual viewport-aware formula editor. */
+/* V0.14.3: explicit icon navigation and visual viewport-aware formula editor. */
 const libraryIconPaths={
     back:'<path d="m15 5-7 7 7 7"/>',
     edit:'<path d="m14 5 5 5M4 20l4.5-1 12-12-3.5-3.5-12 12L4 20Z"/>',
@@ -1871,7 +1871,7 @@ document.getElementById("exportHistoryCsv").onclick=()=>{
 const BACKUP_KEYS=["calclab-decimals","calclab-history-size","calclab-grouping","calclab-angle-mode","calclab-memory","calclab-last-answer","calclab-countdowns","calclab-life-profiles","calclab-life-selected","calclab-life-profile","calclab-tool-prefs","calclab-formula-library"];
 const BACKUP_MAX=8*1024*1024;
 function backupSettings(){return Object.fromEntries(BACKUP_KEYS.map(k=>[k,localStorage.getItem(k)]));}
-async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.14.2",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
+async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.14.3",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
 function safeBackupTree(x,depth=0){
     if(depth>24)throw Error("备份嵌套层级过深");
     if(x===null||typeof x==="boolean")return;
@@ -1950,7 +1950,7 @@ restoreBackupBtn.onclick=async()=>{if(!pendingBackup||restoreBackupBtn.disabled)
     finally{restoreBackupBtn.disabled=false;document.getElementById("chooseBackup").disabled=false;document.getElementById("exportBackup").disabled=false;}
 };
 
-/* V0.14.2: compact history, with a non-destructive full-record preview. */
+/* V0.14.3: compact history, with a non-destructive full-record preview. */
 const historyHoverDetail=document.getElementById("historyHoverDetail"),historyDetailDialog=document.getElementById("historyDetailDialog");
 let historyHoldSuppressUntil=0,historyDetailItem=null,historyHold=null;
 function hideHistoryHover(){historyHoverDetail.hidden=true;}

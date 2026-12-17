@@ -68,7 +68,14 @@ async function test(engine, name) {
       assert.ok(await menu.locator('[data-menu-extra="custom"]').isVisible());
       assert.equal(await page.locator('[data-menu-extra="custom"]').evaluate(e=>getComputedStyle(e).outlineStyle),"none","default focus ring");
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
-      assert.match(await page.locator(".settings-version").innerText(),/V0.14.2/);
+      assert.equal(await page.locator(".settings-version").count(),0);
+      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0.14.3/);
+      assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
+      assert.equal(await page.locator("#displayPreferences").evaluate(e=>e.open),false);
+      await page.locator("#displayPreferences summary").click();
+      assert.ok(await page.locator("#groupingSetting").isVisible());
+      await page.locator("#displayPreferences summary").click();
+      assert.equal(await page.locator("#groupingSetting").isVisible(),false);
       assert.ok(await page.locator("#closeSettingsBtn svg").evaluate(e=>{const a=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<1;}),"settings close icon not centered");
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.evaluate(()=>anyOverlayOpen())));
@@ -84,6 +91,7 @@ async function test(engine, name) {
       assert.equal(await page.evaluate(()=>countdownTarget(["holiday","","2026-12-16","18:00","2027-10-01"],new Date(2026,11,16,12)).label),"国庆节假期");
       assert.equal(await page.evaluate(()=>countdownTarget(["holiday","","2026-12-16","18:00"],new Date(2026,11,16,12)).label),"元旦");
       await functionButton.click();await page.locator("#openSettingsBtn").click();
+      if(!await page.locator("#displayPreferences").evaluate(e=>e.open))await page.locator("#displayPreferences summary").click();
       await page.locator("#decimalSetting").evaluate(e=>{e.value="2";e.dispatchEvent(new Event("input",{bubbles:true}));});
       await page.locator("#groupingSetting").uncheck();
       assert.equal(await page.evaluate(()=>formatNumber(1234.567)),"1234.57");
@@ -150,6 +158,12 @@ async function test(engine, name) {
         assert.equal(await page.locator(".recent-row").count(),24);
         const bounds=await page.locator(".keypad").boundingBox();
         assert.ok(await page.evaluate(()=>recentHistoryEl.scrollHeight>recentHistoryEl.clientHeight),"home history is not scrollable");
+        assert.ok(await page.evaluate(async()=>{
+          const el=recentHistoryEl;el.scrollTop=Math.min(110,el.scrollHeight-el.clientHeight);await new Promise(requestAnimationFrame);
+          const port=el.getBoundingClientRect(),title=el.querySelector(".recent-group-label"),r=title.getBoundingClientRect(),style=getComputedStyle(title),hit=document.elementFromPoint(r.left+8,port.top+2);
+          return getComputedStyle(el).paddingTop==="0px"&&Math.abs(r.top-port.top)<1.5&&style.backgroundColor==="rgb(0, 0, 0)"&&(hit===title||title.contains(hit));
+        }),"sticky date must fully cover scrollport top");
+        assert.ok(await page.evaluate(()=>{const today=new Date(),y=new Date(today.getFullYear(),today.getMonth(),today.getDate()-1,12),old=new Date(today.getFullYear(),today.getMonth(),today.getDate()-2,12),fmt=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");return dateGroup(today.getTime())==="今日"&&dateGroup(y.getTime())==="昨日"&&dateGroup(old.getTime())===fmt(old)&&dateGroup(new Date(2025,0,2,12).getTime())==="2025-01-02";}),"date group format");
         await page.evaluate(()=>loadOlderRecent());await page.waitForFunction(()=>document.querySelectorAll(".recent-row").length===28);
         const after=await page.locator(".keypad").boundingBox();
         assert.ok(Math.abs(after.y-bounds.y)<2&&Math.abs(after.height-bounds.height)<2,"history load moved keypad");
@@ -478,7 +492,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0.14.2/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0.14.3/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());
