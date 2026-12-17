@@ -19,6 +19,7 @@ function closeToolSheet(){
     const panel=document.getElementById("extraDialog");
     if(!panel.open)return;
     releaseNativeEditor(panel);
+    focusPanel(panel);
     setSheetMore(false);
     panel.close();
     queueViewportSync();
@@ -1029,7 +1030,9 @@ function toolKey(k){
 }
 toolKeyboard.querySelectorAll("[data-tool-key]").forEach(b=>b.addEventListener("click",()=>toolKey(b.dataset.toolKey)));
 extraDialog.addEventListener("keydown",e=>{if(!activeToolInput||e.ctrlKey||e.metaKey||e.altKey)return;const key=e.key==="Backspace"?"←":e.key==="Enter"?"完成":e.key==="-"?"+/-":e.key==="Delete"?"C":e.key;if(/^[0-9.]$/.test(key)||["←","完成","+/-","C"].includes(key)){e.preventDefault();toolKey(key);}});
-extraDialog.addEventListener("close",()=>{if(extraDialog.open)return;releaseNativeEditor(extraDialog);closeToolKeyboard();setSheetMore(false);resetSheetOffset(extraDialog);if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}sheetDrag=null;queueViewportSync();});
+extraDialog.addEventListener("focusin",e=>{if(isNativeEditor(e.target))extraDialog.classList.add("native-editor-used");});
+extraDialog.addEventListener("focusout",e=>{if(isNativeEditor(e.target))queueViewportSync();});
+extraDialog.addEventListener("close",()=>{if(extraDialog.open)return;extraDialog.classList.remove("native-editor-used");releaseNativeEditor(extraDialog);closeToolKeyboard();setSheetMore(false);resetSheetOffset(extraDialog);if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}sheetDrag=null;queueViewportSync();});
 /* Direct manipulation: no easing while the finger is moving. */
 const sheetHandle=extraDialog.querySelector(".sheet-handle"),sheetHead=extraDialog.querySelector(".sheet-head");
 let sheetDrag=null,suppressHandleClick=false,sheetRestore=null;

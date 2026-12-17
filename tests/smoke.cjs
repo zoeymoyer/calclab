@@ -316,12 +316,15 @@ async function test(engine, name) {
         const nameField=page.locator('#extraFields [data-field="2"]');
         await nameField.fill("键盘回归");await nameField.focus();
         assert.ok(await page.evaluate(()=>isNativeEditor(document.activeElement)));
+        assert.ok(await page.locator("#extraDialog").evaluate(e=>e.classList.contains("native-editor-used")));
+        assert.equal(await page.locator("#extraDialog").evaluate(e=>getComputedStyle(e,"::backdrop").backgroundColor),"rgb(0, 0, 0)");
         await nameField.press("Enter");
         assert.ok(await page.evaluate(()=>!isNativeEditor(document.activeElement)));
         assert.equal(await nameField.inputValue(),"键盘回归");
         await nameField.focus();
         await page.evaluate(()=>closeToolSheet());
         assert.ok(await page.evaluate(()=>!isNativeEditor(document.activeElement)&&!extraDialog.open));
+        await page.waitForFunction(()=>!extraDialog.classList.contains("native-editor-used"));
         await functionButton.click();await page.locator('[data-menu-extra="life"]').click();
         assert.ok(await page.evaluate(()=>!isNativeEditor(document.activeElement)));
         await page.locator(".sheet-handle").click();

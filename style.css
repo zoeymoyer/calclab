@@ -656,3 +656,7 @@ dialog[data-overlay][open]{display:block;}
   #extraDialog[style*="translate"]{transition-property:opacity,display,overlay;}
  }
 }
+
+/* Do not expose the resized calculator above a tool while iOS is editing.
+   This affects the editing session only, not glass popovers or desktop sheets. */
+@media(max-width:767px){#extraDialog.native-editor-used::backdrop{background:#000;backdrop-filter:none;-webkit-backdrop-filter:none;}}
