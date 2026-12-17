@@ -68,7 +68,7 @@ async function test(engine, name) {
       assert.ok(await menu.locator('[data-menu-extra="custom"]').isVisible());
       assert.equal(await page.locator('[data-menu-extra="custom"]').evaluate(e=>getComputedStyle(e).outlineStyle),"none","default focus ring");
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
-      assert.match(await page.locator(".settings-version").innerText(),/V0.13.0/);
+      assert.match(await page.locator(".settings-version").innerText(),/V0.13.1/);
       assert.ok(await page.locator("#closeSettingsBtn svg").evaluate(e=>{const a=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<1;}),"settings close icon not centered");
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.evaluate(()=>anyOverlayOpen())));
@@ -174,6 +174,11 @@ async function test(engine, name) {
         assert.deepEqual(await page.evaluate(()=>readToolPrefs().favorites),["gap","metric"]);
         await page.locator(".sheet-handle").click();await functionButton.click();
         assert.deepEqual(await page.locator(".quick-section").first().locator("[data-quick-key]").evaluateAll(es=>es.map(e=>e.dataset.quickKey)),["gap","metric"]);
+        // Actual text geometry, not just visible buttons: catch inherited 25px icon width.
+        assert.ok(await page.evaluate(()=>[...document.querySelectorAll(".quick-tool-label")].every(e=>{
+          const r=e.getBoundingClientRect(),cs=getComputedStyle(e),normal=getComputedStyle(document.querySelector('.function-items [data-menu-extra="gap"]'));
+          return r.width>75&&r.height<35&&cs.fontSize===normal.fontSize&&cs.whiteSpace==="nowrap";
+        })),"quick tool text wrapped or mismatched");
         await page.locator('[data-menu-extra="custom"]').click();
         const template={name:"QC 测试",variables:[{name:"本期",label:"当前值",unit:"%",defaultValue:"52.3"},{name:"上期",label:"对比值",unit:"%",defaultValue:"55.9"},{name:"权重",label:"权重",unit:"",defaultValue:"2"}],outputs:[{name:"绝对变化",expression:"本期-上期",unit:"pp"},{name:"相对变化",expression:"(本期-上期)/上期*100",unit:"%"},{name:"加权差",expression:"(本期-上期)*权重",unit:"pp"}]};
         const raw=await page.evaluate(f=>evaluateLibraryFormula(f,["52.3","55.9","2"]).map(x=>x.value),template);
@@ -196,15 +201,28 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(id=>readFormulaLibrary().some(f=>f.id===id),saved.id));
         await functionButton.click();await page.locator('[data-menu-extra="custom"]').click();
         const card=page.locator('[data-formula-id="'+saved.id+'"]');
-        await card.getByRole("button",{name:"编辑",exact:true}).click();
+        await card.locator(".formula-summary").first().click();
+        assert.equal(await page.locator("#extraTitle").innerText(),"QC 测试");
+        await page.locator("#formulaEdit").click();
+        assert.ok(await page.locator("#formulaBack").isVisible());
+        assert.ok(await page.evaluate(()=>[...document.querySelectorAll("label.formula-editor-row")].every(row=>{
+          const a=row.querySelector("span").getBoundingClientRect(),b=row.querySelector("input").getBoundingClientRect(),r=row.getBoundingClientRect();
+          return Math.abs(a.y+a.height/2-b.y-b.height/2)<3&&b.width>70&&r.height<65;
+        })),"editor fields stack or clip");
+        // Simulate reduced visual viewport during a system keyboard, verify focused field stays inside sheet.
+        await page.locator('[data-formula-variables="1:label"]').focus();
+        await page.evaluate(()=>{window.__vvHeight=window.visualViewport.height;Object.defineProperty(window.visualViewport,"height",{configurable:true,get:()=>360});syncFormulaViewport();});
+        assert.ok(await page.evaluate(()=>{const p=extraDialog.getBoundingClientRect(),r=document.activeElement.getBoundingClientRect(),b=extraDialog.querySelector(".sheet-body").getBoundingClientRect();return p.bottom<=361&&r.bottom<=b.bottom+2&&r.top>=b.top-2;}),"keyboard viewport clipping");
+        await page.evaluate(()=>{delete window.visualViewport.height;releaseNativeEditor(extraDialog);syncFormulaViewport();});
+        assert.ok(await page.locator("#formulaSave").isVisible());
         await page.locator("[data-formula-name]").fill("QC 已改名");
-        await page.getByRole("button",{name:"保存公式",exact:true}).click();
+        await page.locator("#formulaSave").click();
         assert.equal(await page.locator("#extraTitle").innerText(),"QC 已改名");
-        await page.getByRole("button",{name:"‹ 公式库",exact:true}).click();
+        await page.getByRole("button",{name:"返回公式库",exact:true}).click();
         await card.getByRole("button",{name:"复制",exact:true}).click();
-        await page.getByRole("button",{name:"保存公式",exact:true}).click();
+        await page.locator("#formulaSave").click();
         assert.equal(await page.locator("#extraTitle").innerText(),"QC 已改名（副本）");
-        await page.getByRole("button",{name:"‹ 公式库",exact:true}).click();
+        await page.getByRole("button",{name:"返回公式库",exact:true}).click();
         const copy=page.locator(".formula-card").filter({hasText:"QC 已改名（副本）"});
         await copy.getByRole("button",{name:"收藏QC 已改名（副本）",exact:true}).click();
         assert.equal(await page.evaluate(()=>readFormulaLibrary().find(f=>f.name==="QC 已改名（副本）").favorite),true);
@@ -444,6 +462,10 @@ async function test(engine, name) {
         await page.emulateMedia({reducedMotion:"no-preference"});
         await page.locator("#openFunctionMenu").click();
         await page.locator("#openSettingsBtn").click();
+        await page.locator("#versionLog summary").click();
+        assert.ok(await page.locator("#versionLog article").first().isVisible());
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0.13.1/);
+        await page.locator("#versionLog summary").click();
         await page.locator("#closeSettingsBtn").click();
         await page.locator("#settingsMenu").waitFor({state:"hidden"});
         await page.locator("#openFunctionMenu").click();

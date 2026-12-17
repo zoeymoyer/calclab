@@ -724,3 +724,54 @@ dialog[data-overlay][open]{display:block;}
 .formula-history-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;text-align:left;width:100%;padding:10px 4px;border:0;border-bottom:1px solid #ffffff15;color:#fff;background:transparent;font:inherit;}
 .formula-history-label{overflow-wrap:anywhere;font-size:14px;color:#c3c3c8;}.formula-history-item strong{font-size:15px;max-width:120px;overflow-wrap:anywhere;}.formula-history-item small{color:#929298;font-size:11px;}
 @media(max-width:375px){.tool-pref-row{gap:3px;padding:6px;}.tool-pref-name{font-size:14px;}.formula-editor-row{gap:8px;}}
+
+/* V0.13.1: isolate tool text from legacy fixed-width icon spans. */
+#functionMenu .quick-tool{display:flex;align-items:center;gap:11px;min-height:40px;padding:6px 3px;font-size:15px;line-height:1.3;}
+#functionMenu .quick-tool>.quick-tool-label{display:block;flex:1 1 0;width:auto;min-width:0;font-size:inherit;line-height:inherit;color:inherit;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#functionMenu .quick-tool>svg{width:24px;height:24px;flex:0 0 24px;}
+#extraFields.library-content{margin-top:0;display:block;min-width:0;}
+#extraFields label.formula-editor-row{display:grid;grid-template-columns:minmax(72px,auto) minmax(0,1fr);align-items:center;gap:12px;color:#f5f5f7;font-size:16px;min-height:46px;padding:3px 12px;}
+#extraFields label.formula-editor-row>span{white-space:nowrap;font-size:15px;}
+#extraFields label.formula-editor-row .formula-editor-input{min-width:0;width:100%;min-height:38px;height:38px;padding:3px 0;font:16px/1.4 system-ui;text-align:right;background:transparent;border:0;border-radius:0;color:#f5f5f7;caret-color:#ff9f0a;}
+#extraFields label.formula-editor-row .formula-editor-input:focus{color:#ffb544;}
+#extraFields .formula-editor-input::placeholder{color:#77777e;}
+.library-sheet .sheet-head{gap:8px;padding-bottom:10px;}
+.library-sheet .sheet-head h2{flex:1;min-width:0;font-size:clamp(23px,6vw,30px);overflow-wrap:anywhere;}
+.library-icon{display:inline-grid;place-items:center;width:36px;height:36px;min-width:36px;flex:none;padding:0;border:0;border-radius:50%;background:#ffffff0a;color:#e9e9eb;cursor:pointer;touch-action:manipulation;}
+.library-icon svg{width:20px;height:20px;pointer-events:none;}
+.library-icon[hidden]{display:none!important;}
+.library-icon:active{background:#ffffff20;}
+.library-icon.star{color:#ffb544;}.library-icon.danger{color:#ff6961;}
+#formulaSave{color:#ffb544;background:#ff9f0a18;}
+#formulaBack{background:#252527;}#formulaBack svg{width:23px;height:23px;}
+.formula-card{cursor:pointer;padding:10px 13px;}
+.formula-card:active{background:#262628;}
+.formula-card-title .formula-open{flex:1;font-size:17px;}
+.formula-card-hint{margin-right:auto;color:#85858b;font-size:12px;align-self:center;}
+.formula-actions{align-items:center;gap:5px;}
+.formula-actions .library-icon{background:transparent;}
+.library-sheet .library-heading{padding:9px 3px 5px;}
+.library-sheet .library-group{margin-bottom:8px;}
+.formula-editor-head{min-height:32px;padding:1px 12px;}
+.formula-editor-view .sheet-hint:empty{display:none;}
+.formula-value-row .sheet-control{min-width:0;}
+.formula-value-row .sheet-label{overflow-wrap:anywhere;}
+#extraFields .formula-value-row .sheet-number{flex:1 1 auto;width:auto;min-width:25px;}
+@media(max-width:767px){
+ #extraDialog.formula-keyboard-open{top:var(--formula-viewport-top)!important;bottom:auto!important;height:var(--formula-viewport-height)!important;max-height:none;}
+ #extraDialog.formula-keyboard-open .sheet-frame{padding-bottom:4px;}
+ #extraDialog.formula-keyboard-open .sheet-head{padding-bottom:6px;}
+ #extraDialog.formula-keyboard-open .sheet-head h2{font-size:22px;}
+ #extraDialog.formula-keyboard-open .sheet-body{scroll-padding-block:12px;overflow-y:auto;}
+}
+.version-log{border-top:1px solid #ffffff18;margin-top:5px;}
+.version-log summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 5px;cursor:pointer;list-style:none;font-size:15px;color:#f5f5f7;}
+.version-log summary::-webkit-details-marker{display:none;}
+.version-log summary svg{width:22px;height:22px;flex:none;}
+.version-log summary small{margin-left:auto;}
+.version-log .log-chevron{width:14px;height:14px;transition:transform .18s ease;}
+.version-log[open] .log-chevron{transform:rotate(90deg);}
+.version-log-body{padding:0 5px 8px;}
+.version-log article{padding:10px 0;border-top:1px solid #ffffff10;}
+.version-log article strong{font-size:13px;color:#ffb544;}
+.version-log article p{font-size:12px;line-height:1.5;color:#b0b0b5;margin:5px 0 0;}

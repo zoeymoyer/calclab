@@ -1,4 +1,4 @@
-/* V0.13.0: browser-owned top layer and focus. No shadow overlay stack. */
+/* V0.13.1: browser-owned top layer and focus. No shadow overlay stack. */
 const motionAllowed=()=>!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const supportsPopover=typeof HTMLElement.prototype.showPopover==="function";
 const popupIds=["functionMenu","sheetMoreMenu","calcContext"];
@@ -1328,7 +1328,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.13.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.13.1 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1475,7 +1475,7 @@ applyDisplayPrefs();
 let bodyHold=null,bodyBlockUntil=0;
 const sheetBody=extraDialog.querySelector(".sheet-body");
 function holdStart(e){
-    if(!extraDialog.open||extraMore.getAttribute("aria-expanded")==="true"||e.target.closest("input,select,textarea,.countdown-delete,.countdown-save,.library-action,.tool-pref-action"))return;
+    if(!extraDialog.open||extraMore.getAttribute("aria-expanded")==="true"||e.target.closest("input,select,textarea,.countdown-delete,.countdown-save,.library-action,.tool-pref-action,.library-icon,.formula-card"))return;
     const p=e.touches?.[0]||e;if(e.touches&&e.touches.length!==1)return;
     bodyHold={x:p.clientX,y:p.clientY,t:performance.now(),offset:0,dragging:false,cancel:false};
 }
@@ -1536,13 +1536,18 @@ function renderToolQuickAccess(){
     for(const [label,keys] of [["收藏工具",p.favorites],["最近使用",p.recent.filter(k=>!p.favorites.includes(k))]]){
         const group=uiEl("div","quick-section");group.append(uiEl("div","quick-label",label));
         if(!keys.length)group.append(uiEl("div","quick-empty",label==="收藏工具"?"在管理中添加常用工具":"使用工具后自动记录"));
-        for(const k of keys){const t=cat.find(x=>x.key===k);if(!t)continue;const b=uiButton("","quick-tool",()=>launchTool(k));b.dataset.quickKey=k;if(t.icon)b.append(t.icon.cloneNode(true));b.append(uiEl("span","",t.label));group.append(b);}
+        for(const k of keys){const t=cat.find(x=>x.key===k);if(!t)continue;const b=uiButton("","quick-tool",()=>launchTool(k));b.dataset.quickKey=k;if(t.icon)b.append(t.icon.cloneNode(true));b.append(uiEl("span","quick-tool-label",t.label));group.append(b);}
         root.append(group);
     }
 }
 const libraryResultTitle=document.getElementById("extraResultTitle");
 let formulaView="",formulaDraft=null,formulaRun=null;
-function resetLibraryLayout(){extraDialog.classList.remove("library-sheet");extraMore.hidden=false;libraryResultTitle.hidden=false;extraResult.hidden=false;extraFields.classList.remove("library-content");}
+function resetLibraryLayout(){
+    extraDialog.classList.remove("library-sheet","formula-editor-view","formula-keyboard-open");
+    extraDialog.style.removeProperty("--formula-viewport-top");extraDialog.style.removeProperty("--formula-viewport-height");
+    for(const id of ["formulaBack","formulaEdit","formulaSave"])document.getElementById(id).hidden=true;
+    extraMore.hidden=false;libraryResultTitle.hidden=false;extraResult.hidden=false;extraFields.classList.remove("library-content");
+}
 function openLibraryPanel(title,view,results=false){
     releaseNativeEditor(extraDialog);closeToolKeyboard();setSheetMore(false);resetLibraryLayout();
     activeExtra=view==="tools"?"toolManager":"formulaLibrary";formulaView=view;
@@ -1550,6 +1555,10 @@ function openLibraryPanel(title,view,results=false){
     document.getElementById("extraTitle").textContent=title;document.getElementById("extraHint").textContent="";
     extraFields.replaceChildren();extraResult.replaceChildren();extraStatus.textContent="";toolSupplement.hidden=true;toolSupplement.replaceChildren();
     extraMore.hidden=!results;libraryResultTitle.hidden=!results;extraResult.hidden=!results;
+    extraDialog.classList.toggle("formula-editor-view",view==="edit");
+    document.getElementById("formulaBack").hidden=!["edit","run"].includes(view);
+    document.getElementById("formulaEdit").hidden=view!=="run";
+    document.getElementById("formulaSave").hidden=view!=="edit";
     if(!extraDialog.open){extraDialog.showModal();focusPanel(extraDialog);}
     extraDialog.querySelector(".sheet-body").scrollTop=0;
 }
@@ -1619,10 +1628,10 @@ function openFormulaList(){
     head.append(uiEl("span","","我的公式"),uiButton("＋ 新建","library-action",()=>openFormulaEditor({id:null,name:"",favorite:false,variables:[{name:"A",label:"",unit:"",defaultValue:""},{name:"B",label:"",unit:"",defaultValue:""}],outputs:[{name:"计算结果",expression:"A/B*100",unit:"%"}]})));extraFields.append(head);
     try{const all=readFormulaLibrary().slice().sort((a,b)=>Number(b.favorite)-Number(a.favorite));
         if(!all.length)extraFields.append(uiEl("div","library-empty","暂无公式，请新建。"));
-        for(const f of all){const card=uiEl("div","formula-card");card.dataset.formulaId=f.id;const title=uiEl("div","formula-card-title");
-            title.append(uiButton(f.name,"formula-open",()=>openFormulaRun(f)),uiButton(f.favorite?"★":"☆","library-action star",()=>{try{storeFormula({...f,favorite:!f.favorite});openFormulaList();}catch(e){extraStatus.textContent=e.message;}},(f.favorite?"取消收藏":"收藏")+f.name));card.append(title,uiEl("div","formula-summary",f.variables.length+" 个变量 · "+f.outputs.length+" 个输出"));
+        for(const f of all){const card=uiEl("div","formula-card");card.dataset.formulaId=f.id;card.onclick=e=>{if(!e.target.closest("button"))openFormulaRun(f);};const title=uiEl("div","formula-card-title");
+            title.append(uiButton(f.name,"formula-open",()=>openFormulaRun(f)),libraryIcon("star", (f.favorite?"取消收藏":"收藏")+f.name,()=>{try{storeFormula({...f,favorite:!f.favorite});openFormulaList();}catch(e){extraStatus.textContent=e.message;}},f.favorite));card.append(title,uiEl("div","formula-summary",f.variables.length+" 个变量 · "+f.outputs.length+" 个输出"));
             for(const o of f.outputs)card.append(uiEl("div","formula-summary",o.name+" = "+o.expression+(o.unit?"  ["+o.unit+"]":"")));
-            const actions=uiEl("div","formula-actions");actions.append(uiButton("使用","library-action",()=>openFormulaRun(f)),uiButton("编辑","library-action",()=>openFormulaEditor(f)),uiButton("复制","library-action",()=>openFormulaEditor({...cloneFormula(f),id:null,name:f.name+"（副本）",favorite:false})),uiButton("删除","library-action danger",()=>{if(!confirm("删除公式「"+f.name+"」？历史记录仍保留。"))return;try{removeFormula(f.id);openFormulaList();}catch(e){extraStatus.textContent=e.message;}}));card.append(actions);extraFields.append(card);}
+            const actions=uiEl("div","formula-actions");actions.append(libraryIcon("edit","编辑",()=>openFormulaEditor(f)),libraryIcon("copy","复制",()=>openFormulaEditor({...cloneFormula(f),id:null,name:f.name+"（副本）",favorite:false})),libraryIcon("trash","删除",()=>{if(!confirm("删除公式「"+f.name+"」？历史记录仍保留。"))return;try{removeFormula(f.id);openFormulaList();}catch(e){extraStatus.textContent=e.message;}}));actions.prepend(uiEl("span","formula-card-hint","轻点卡片使用"));card.append(actions);extraFields.append(card);}
     }catch(e){extraFields.append(uiEl("div","library-empty",e.message));}
     extraFields.append(uiButton("临时公式（旧版 A / B）","library-secondary",()=>openExtra("custom")));
 }
@@ -1635,21 +1644,21 @@ function editorField(parent,label,value,fn,attrs={}){
 }
 function openFormulaEditor(template){formulaDraft=cloneFormula(template);renderFormulaEditor();}
 function renderFormulaEditor(){
-    openLibraryPanel(formulaDraft.id?"编辑公式":"新建公式","edit");const head=uiEl("div","library-heading");head.append(uiButton("‹ 公式库","library-action",openFormulaList),uiEl("span","","模板定义"));extraFields.append(head);
+    openLibraryPanel(formulaDraft.id?"编辑公式":"新建公式","edit");
     const name=uiEl("div","library-group");editorField(name,"公式名称",formulaDraft.name,v=>formulaDraft.name=v,{"data-formula-name":"","maxlength":"60"});extraFields.append(name);
     function groupFields(title,key,max,fields,blank){
-        const head=uiEl("div","library-heading",title),add=uiButton("＋ 添加","library-action",()=>{formulaDraft[key].push({...blank});renderFormulaEditor();});add.disabled=formulaDraft[key].length>=max;head.append(add);extraFields.append(head);
-        formulaDraft[key].forEach((item,i)=>{const card=uiEl("div","library-group"),top=uiEl("div","formula-editor-head",title+" "+(i+1)),del=uiButton("移除","library-action danger",()=>{formulaDraft[key].splice(i,1);renderFormulaEditor();});del.disabled=formulaDraft[key].length<=1;top.append(del);card.append(top);
+        const head=uiEl("div","library-heading",title),add=uiButton("＋ 添加","library-action",()=>{formulaDraft[key].push({...blank});const y=extraDialog.querySelector(".sheet-body").scrollTop;renderFormulaEditor();extraDialog.querySelector(".sheet-body").scrollTop=y;});add.disabled=formulaDraft[key].length>=max;head.append(add);extraFields.append(head);
+        formulaDraft[key].forEach((item,i)=>{const card=uiEl("div","library-group"),top=uiEl("div","formula-editor-head",title+" "+(i+1)),del=uiButton("移除","library-action danger",()=>{formulaDraft[key].splice(i,1);const y=extraDialog.querySelector(".sheet-body").scrollTop;renderFormulaEditor();extraDialog.querySelector(".sheet-body").scrollTop=y;});del.disabled=formulaDraft[key].length<=1;top.append(del);card.append(top);
             for(const [k,label,limit] of fields)editorField(card,label,item[k],x=>item[k]=x,{["data-formula-"+key]:i+":"+k,maxlength:String(limit),...(k==="defaultValue"?{inputmode:"decimal"}:{})});extraFields.append(card);});
     }
     groupFields("输入变量","variables",VARIABLE_LIMIT,[["name","变量名",32],["label","显示名称",40],["unit","单位",12],["defaultValue","默认值",40]],{name:"",label:"",unit:"",defaultValue:""});
     groupFields("输出指标","outputs",OUTPUT_LIMIT,[["name","指标名称",40],["expression","计算公式",240],["unit","结果单位",12]],{name:"",expression:"",unit:""});
     extraFields.append(uiEl("p","sheet-hint","变量名支持中文、英文、数字和下划线，不能以数字开头；使用 + − × ÷ ^ ( ) %，乘法需显式写出。单位仅为显示标签；52.3% 的变量输入 52.3，输出百分比通常需要 ×100。"));
-    extraFields.append(uiButton("保存公式","library-primary",()=>{try{releaseNativeEditor(extraDialog);const saved=storeFormula(formulaDraft);openFormulaRun(saved);extraStatus.textContent="公式已保存";}catch(e){extraStatus.textContent=e.message;}}));
+    extraFields.append(uiButton("保存公式","library-primary",saveFormulaDraft));
 }
 function openFormulaRun(template,values){
     let f;try{f=validateFormulaTemplate(template);}catch(e){showTransient(e.message);return;}
-    formulaRun=f;openLibraryPanel(f.name,"run",true);const head=uiEl("div","library-heading");head.append(uiButton("‹ 公式库","library-action",openFormulaList),uiButton("编辑模板","library-action",()=>openFormulaEditor(f)));extraFields.append(head);
+    formulaRun=f;openLibraryPanel(f.name,"run",true);extraFields.append(uiEl("div","library-heading","输入变量"));
     const group=uiEl("div","library-group");
     f.variables.forEach((v,i)=>{const row=uiEl("div","sheet-row formula-value-row"),control=uiEl("span","sheet-control"),inp=uiButton("","sheet-number",()=>focusToolInput(inp));
         inp.dataset.field=String(i);inp.dataset.formulaValue=String(i);inp.setAttribute("aria-label",v.label);inp.value=String(values?.[i]??v.defaultValue??"");renderToolNumber(inp);
@@ -1695,3 +1704,48 @@ async function openFormulaHistory(target,variable){
 document.getElementById("closeFormulaHistory").onclick=()=>{formulaHistorySearch.blur();formulaHistoryDialog.close();};
 formulaHistorySearch.oninput=()=>{formulaHistoryLimit=50;renderFormulaHistory();};
 formulaHistoryDialog.addEventListener("close",()=>{if(formulaHistoryDialog.open)return;formulaHistoryRequest++;formulaHistoryTarget=null;formulaHistoryItems=[];formulaHistoryList.replaceChildren();});
+
+/* V0.13.1: explicit icon navigation and visual viewport-aware formula editor. */
+const libraryIconPaths={
+    back:'<path d="m15 5-7 7 7 7"/>',
+    edit:'<path d="m14 5 5 5M4 20l4.5-1 12-12-3.5-3.5-12 12L4 20Z"/>',
+    save:'<path d="m5 12 4 4L19 6"/>',
+    copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>',
+    star:'<path d="m12 3 2.8 5.7 6.3.9-4.5 4.4 1.1 6.2-5.7-3-5.7 3 1.1-6.2-4.5-4.4 6.3-.9Z"/>'
+};
+function setLibraryIcon(b,key,filled=false){
+    b.innerHTML='<svg viewBox="0 0 24 24" fill="'+(filled?"currentColor":"none")+'" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+libraryIconPaths[key]+'</svg>';b.title=b.getAttribute("aria-label")||"";
+}
+function libraryIcon(key,label,fn,filled=false){const b=uiButton("","library-icon"+(key==="trash"?" danger":key==="star"?" star":""),fn,label);setLibraryIcon(b,key,filled);return b;}
+function saveFormulaDraft(){
+    try{releaseNativeEditor(extraDialog);const saved=storeFormula(formulaDraft);openFormulaRun(saved);extraStatus.textContent="公式已保存";}
+    catch(e){extraStatus.textContent=e.message;const body=extraDialog.querySelector(".sheet-body");body.scrollTop=body.scrollHeight;}
+}
+for(const [id,key,fn] of [["formulaBack","back",openFormulaList],["formulaEdit","edit",()=>openFormulaEditor(formulaRun)],["formulaSave","save",saveFormulaDraft]]){const b=document.getElementById(id);setLibraryIcon(b,key);b.onclick=fn;}
+let formulaViewportFrame=0;
+function syncFormulaViewport(){
+    const panel=extraDialog,v=window.visualViewport;
+    if(!panel.open||!panel.classList.contains("formula-editor-view")||!matchMedia("(max-width:767px)").matches)return;
+    const active=document.activeElement,editing=panel.contains(active)&&active.matches(".formula-editor-input");
+    const layoutHeight=window.innerHeight,visibleHeight=Math.floor(v?.height||layoutHeight),offset=Math.max(0,v?.offsetTop||0);
+    const safe=parseFloat(getComputedStyle(document.querySelector(".mobile-calculator")).paddingTop)||0;
+    // Keep the sheet in the actual visual viewport; don't subtract the keyboard twice.
+    const inset=offset>safe?4:Math.max(4,safe-offset+4);
+    if(editing||panel.classList.contains("formula-keyboard-open")&&visibleHeight<layoutHeight-80){
+        panel.classList.add("formula-keyboard-open");
+        panel.style.setProperty("--formula-viewport-top",(offset+inset)+"px");
+        panel.style.setProperty("--formula-viewport-height",Math.max(120,visibleHeight-inset-4)+"px");
+        if(editing){const body=panel.querySelector(".sheet-body"),r=active.getBoundingClientRect(),b=body.getBoundingClientRect();
+            if(r.bottom>b.bottom-10)body.scrollTop+=r.bottom-b.bottom+14;
+            else if(r.top<b.top+8)body.scrollTop-=b.top-r.top+12;
+        }
+    }else{panel.classList.remove("formula-keyboard-open");panel.style.removeProperty("--formula-viewport-top");panel.style.removeProperty("--formula-viewport-height");}
+}
+function queueFormulaViewport(){if(!formulaViewportFrame)formulaViewportFrame=requestAnimationFrame(()=>{formulaViewportFrame=0;syncFormulaViewport();});}
+extraDialog.addEventListener("focusin",queueFormulaViewport);
+extraDialog.addEventListener("focusout",queueFormulaViewport);
+window.visualViewport?.addEventListener("resize",queueFormulaViewport,{passive:true});
+window.visualViewport?.addEventListener("scroll",queueFormulaViewport,{passive:true});
+window.addEventListener("resize",queueFormulaViewport,{passive:true});
+extraDialog.addEventListener("close",()=>{if(!extraDialog.open)resetLibraryLayout();});
