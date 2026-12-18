@@ -70,7 +70,7 @@ async function test(engine, name) {
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       assert.equal(await page.locator(".settings-version").count(),0);
-      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.15\.1/);
+      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.15\.2/);
       assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
       assert.equal(await page.locator("#displayPreferences").evaluate(e=>e.open),false);
       await page.locator("#displayPreferences summary").click();
@@ -176,6 +176,16 @@ async function test(engine, name) {
         await page.locator(".life-save").click();assert.equal(await page.locator(".life-progress progress").count(),3);
         assert.deepEqual(await page.evaluate(()=>lifeProfiles().map(p=>p.values)),[["2000-01-01",80,"自己"]],"first save after typing must persist renamed legacy profile");
         assert.match(await page.locator(".life-entry").innerText(),/自己/);
+        assert.equal(await page.locator(".life-grid-tab").count(),3);
+        assert.match(await page.locator(".life-grid-summary").innerText(),/年格/);
+        await page.locator('.life-grid-tab[data-mode="month"]').click();assert.match(await page.locator(".life-grid-summary").innerText(),/月格/);
+        await page.locator('.life-grid-tab[data-mode="week"]').click();assert.match(await page.locator(".life-grid-summary").innerText(),/周格/);
+        assert.ok(await page.locator(".life-grid-canvas").evaluate(c=>c.width>0&&c.height>0&&c.getContext("2d").getImageData(120,30,1,1).data.length===4));
+        await page.locator('.life-grid-tab[data-mode="year"]').click();
+        const milestoneCount=await page.locator(".milestone-row").count();
+        await page.locator(".milestone-toggle").click();assert.ok(await page.locator(".milestone-row").count()>milestoneCount);
+        await page.locator(".milestone-toggle").click();assert.equal(await page.locator(".milestone-row").count(),milestoneCount);
+
         await page.locator(".life-add").click();
         await page.locator('#extraFields [data-field="2"]').fill("家人");
         await page.locator('#extraFields [data-field="0"]').fill("2001-02-03");
@@ -388,6 +398,21 @@ async function test(engine, name) {
         assert.match(await page.locator("#extraResult").innerText(),/8,333.33/);
         await page.locator("#extraFields [data-field='3']").selectOption("principal");
         assert.match(await page.locator("#extraResult").innerText(),/首月应还/);
+        assert.equal(await page.locator(".schedule-table tbody tr").count(),12);
+        await enter(1,"24");
+        assert.equal(await page.locator(".schedule-table tbody tr").first().locator("td").first().innerText(),"1");
+        await page.locator(".schedule-next").click();
+        assert.equal(await page.locator(".schedule-table tbody tr").first().locator("td").first().innerText(),"13");
+        assert.ok(await page.locator(".schedule-next").isDisabled());
+        await page.locator(".schedule-prev").click();
+        assert.equal(await page.locator(".schedule-table tbody tr").first().locator("td").first().innerText(),"1");
+        assert.ok(await page.locator(".schedule-prev").isDisabled());
+        assert.ok(await page.locator(".schedule-viewport").evaluate(e=>e.scrollWidth>=e.clientWidth&&e.getBoundingClientRect().width<=extraDialog.getBoundingClientRect().width));
+        await page.evaluate(()=>{window.originalScheduleDownload=downloadLocalFile;downloadLocalFile=(...args)=>window.scheduleExport=args;});
+        await page.locator(".schedule-export").click();
+        const csv=await page.evaluate(()=>{downloadLocalFile=window.originalScheduleDownload;return window.scheduleExport;});
+        assert.equal(csv[1].split("\r\n").length,25);assert.match(csv[1],/24,4166\.67,4166\.67,0\.00,0\.00/);
+
         await page.locator(".sheet-handle").click();
         const rate=await page.evaluate(()=>extraConfig.reverse.calc([100000,12,100000/12]));
         assert.equal(rate[1][1],"0.00%");
@@ -547,7 +572,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.15\.1/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.15\.2/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());
@@ -677,6 +702,18 @@ async function test(engine, name) {
       assert.equal(newChecks.compare,"商品 B");assert.match(newChecks.shopping,/150\.00 元/);assert.match(newChecks.threshold,/80\.00 元/);
       assert.match(newChecks.deposit,/404\.00 元/);assert.equal(newChecks.exchange,"700 CNY");
       assert.deepEqual(newChecks.capacities,[1024,1000,1]);assert.ok(newChecks.rejects.every(Boolean));
+      const financial=await page.evaluate(()=>{
+        const p=1000000,n=360,a=3.5,method="annuity",schedule=loanSchedule(p,n,a,method),summary=loanValues(p,n,a,method),sum=(rows,key)=>rows.reduce((v,x)=>v+x[key],0),close=(a,b)=>Math.abs(a-b)<1e-7;
+        const shortened=prepaymentData(p,n,a,method,60,200000,"shorten",1000),reduced=prepaymentData(p,n,a,method,60,200000,"reduce",1000),full=prepaymentData(p,n,a,method,60,0,"full",1000);
+        const simple=prepaymentData(1200,12,0,"principal",2,400,"shorten",10);
+        const grid=lifeGridData("2000-02-29",3,"week","2001-02-28"),months=lifeGridData("2000-02-29",3,"month","2001-02-28"),past=lifeGridData("2000-01-01",1,"year","2026-01-01");
+        const fails=fn=>{try{fn();return false;}catch{return true;}};
+        return {sums:close(sum(schedule,"principal"),p)&&close(sum(schedule,"interest"),summary.interest)&&schedule.at(-1).balance===0,shorten:[shortened.months,Math.round(shortened.net),close(shortened.newPayment,shortened.oldPayment),close(sum(shortened.rows,"principal"),shortened.after)],reduce:[reduced.months,Math.round(reduced.net),reduced.newPayment<reduced.oldPayment],full:[full.months,full.after,Math.round(full.net),full.rows.length],simple:[simple.months,simple.net,simple.after,simple.rows.at(-1).balance],rates:[periodicIRR([-100,110]).rate,periodicIRR([-100,90]).rate,periodicIRR([-100,0,121]).rate,periodicIRR([100,-110]).rate,periodicIRR([-100,100]).rate],irr:extraConfig.irr.calc(["monthly","-100,110"])[0][1],reverse:extraConfig.reverse.calc([1000,1,1100,10,5])[0][1],grid:[grid.complete,grid.current,grid.total],months:[months.complete,months.current,months.total],past:[past.complete,past.current,past.future],milestone:lifeMilestones("2026-01-31","2026-02-28").find(x=>x.name==="满月"),reject:[fails(()=>periodicIRR([-100,200,-110])),fails(()=>periodicIRR([100,200])),fails(()=>parseCashFlows("-100,abc,110")),fails(()=>prepaymentData(1000,12,5,"annuity",12,100,"reduce")),fails(()=>prepaymentData(1000,12,5,"annuity",0,1001,"reduce")),fails(()=>loanSchedule(1000,0,5,"annuity"))]};
+      });
+      assert.ok(financial.sums);assert.deepEqual(financial.shorten,[207,216782,true,true]);assert.deepEqual(financial.reduce,[300,99374,true]);assert.equal(financial.full[0],0);assert.equal(financial.full[1],0);assert.equal(financial.full[3],0);assert.deepEqual(financial.simple,[6,-10,600,0]);
+      [0.1,-0.1,0.1,0.1,0].forEach((x,i)=>assert.ok(Math.abs(x-financial.rates[i])<1e-9));assert.equal(financial.irr,"213.84%");assert.equal(financial.reverse,"11.62%");
+      assert.deepEqual(financial.grid,[53,1,159]);assert.deepEqual(financial.months,[12,1,36]);assert.deepEqual(financial.past,[1,0,0]);assert.deepEqual(financial.milestone,{name:"满月",date:"2026-02-28",delta:0});assert.ok(financial.reject.every(Boolean));
+
       if(width===390||width===1280){
         const previous=await page.evaluate(()=>readToolPrefs());
         await functionButton.click();await page.locator('[data-menu-extra="splitbill"]').click();
@@ -696,6 +733,35 @@ async function test(engine, name) {
         await page.locator(".sheet-handle").click();
         assert.ok(!(await page.evaluate(()=>anyOverlayOpen())));
         await page.evaluate(p=>localWrite(TOOL_PREFS_KEY,p),previous);
+      }
+      if(width===390||width===1280){
+        const priorPrefs=await page.evaluate(()=>readToolPrefs());
+        await functionButton.click();await page.locator('[data-menu-extra="prepayment"]').click();
+        assert.equal(await page.locator("#extraTitle").innerText(),"提前还贷");
+        await page.evaluate(()=>openExtra("prepayment",[100000,24,5,"annuity",6,20000,"reduce",100]));
+        assert.match(await page.locator("#extraResult").innerText(),/扣手续费净节省/);
+        assert.equal(await page.locator(".schedule-table tbody tr").count(),12);
+        await page.locator('#extraFields [data-field="6"]').selectOption("shorten");
+        assert.match(await page.locator("#extraResult").innerText(),/缩短期数/);
+        await page.locator('#extraFields [data-field="6"]').selectOption("full");
+        assert.ok(!(await page.locator('#extraFields [data-field="5"]').isVisible()));
+        assert.match(await page.locator(".loan-detail").innerText(),/贷款已结清/);
+        assert.equal(await page.locator(".schedule-table").count(),0);
+        await page.locator(".sheet-handle").click();
+        await functionButton.click();await page.locator('[data-menu-extra="irr"]').click();
+        const input=page.locator('#extraFields textarea.sheet-cashflow');
+        await input.fill("-10000\n11000");await page.locator('#extraFields [data-field="0"]').selectOption("annual");
+        assert.match(await page.locator("#extraResult").innerText(),/10\.00%/);
+        await input.fill("-10000\n20000\n-11000");assert.match(await page.locator("#extraResult").innerText(),/多解/);
+        await input.fill("-10000\n11000");await page.locator("#extraMore").click();await page.locator("#extraSave").click();
+        await page.waitForFunction(()=>document.getElementById("extraStatus").textContent==="已保存");
+        const stored=await page.evaluate(async()=>{const h=(await getHistory()).find(x=>x.metadata?.key==="irr");return {category:classifyHistory(h),values:h.metadata.values,expression:h.expression};});
+        assert.equal(stored.category,"finance");assert.deepEqual(stored.values,["annual","-10000\n11000"]);assert.match(stored.expression,/2 笔现金流/);
+        await page.locator(".sheet-handle").click();
+        await page.evaluate(v=>openExtra("irr",v),stored.values);
+        assert.equal(await input.inputValue(),"-10000\n11000");assert.match(await page.locator("#extraResult").innerText(),/10\.00%/);
+        await page.locator(".sheet-handle").click();
+        await page.evaluate(p=>localWrite(TOOL_PREFS_KEY,p),priorPrefs);
       }
       assert.deepEqual(errors,[]);
       console.log(name,width,height,"passed");

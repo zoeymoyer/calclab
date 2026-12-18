@@ -901,3 +901,40 @@ dialog[data-overlay][open]{display:block;}
 .countdown-pin{display:grid;place-items:center;width:36px;height:40px;flex:none;border:0;background:transparent;color:#99999f;cursor:pointer;padding:8px;}
 .countdown-pin svg{width:19px;height:19px;}
 .countdown-pin[aria-pressed=true]{color:#ff9f0a;background:#ff9f0a0d;border-radius:8px;}
+
+/* V0.15.2: native scroll/pagination for financial details and canvas life visualization. */
+.loan-detail,.life-grid-panel,.milestone-panel{margin:14px 0;background:#1c1c1e;border-radius:13px;padding:12px;min-width:0;}
+.detail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;margin:0 0 10px;}
+.detail-head>strong{font-size:15px;color:#f5f5f7;font-weight:600;}
+.detail-action{border:0;background:#2d2d30;color:#ffb544;border-radius:8px;font-size:13px;padding:8px 9px;min-height:34px;cursor:pointer;white-space:nowrap;}
+.detail-action:disabled{opacity:.38;cursor:default;}
+.detail-note{font-size:12px;line-height:1.5;color:#aaaab0;margin:8px 0;}
+.schedule-viewport{overflow-x:auto;overscroll-behavior-x:contain;touch-action:pan-x pan-y;max-width:100%;border:1px solid #ffffff0d;border-radius:9px;scrollbar-width:thin;}
+.schedule-table{border-collapse:collapse;width:100%;min-width:480px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.4;}
+.schedule-table th,.schedule-table td{padding:9px 10px;text-align:right;border-bottom:1px solid #ffffff0c;}
+.schedule-table th{color:#aaaab0;font-weight:500;background:#242426;}
+.schedule-table td{color:#efeff2;}
+.schedule-table th:first-child,.schedule-table td:first-child{text-align:center;min-width:48px;background:#242426;position:sticky;left:0;z-index:1;}
+.schedule-table tbody tr:last-child td{border-bottom:0;}
+.schedule-pager{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-top:10px;}
+.schedule-position{font-size:12px;color:#aaaab0;text-align:center;flex:1;}
+.life-grid-tabs{display:flex;border-radius:9px;background:#2c2c2e;padding:2px;gap:2px;}
+.life-grid-tab{min-width:34px;min-height:31px;padding:5px 8px;border:0;border-radius:7px;background:none;color:#b0b0b7;font-size:13px;cursor:pointer;}
+.life-grid-tab[aria-pressed=true]{background:#4a3823;color:#ffb544;}
+.life-grid-summary{font-size:18px;color:#ffb544;font-weight:600;font-variant-numeric:tabular-nums;margin:4px 0 10px;}
+.life-grid-legend{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 9px;}
+.life-grid-key{display:flex;align-items:center;gap:5px;font-size:11px;color:#b0b0b5;}
+.life-grid-dot{display:inline-block;width:9px;height:9px;border-radius:2px;}
+.life-grid-dot.complete{background:#ff9f0a;}.life-grid-dot.current{background:#ffe2ad;}.life-grid-dot.future{background:#3d3d43;}
+.life-grid-canvas{display:block;width:100%;height:auto;max-width:100%;border-radius:3px;}
+.milestone-next{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#ff9f0a12;border:1px solid #ff9f0a22;border-radius:10px;margin:6px 0 9px;padding:12px;}
+.milestone-next-label,.milestone-name{display:flex;flex-direction:column;gap:4px;min-width:0;}
+.milestone-next-label strong{font-size:16px;color:#f5f5f7;}.milestone-next-label small,.milestone-name small{font-size:12px;color:#aaaab0;}
+.milestone-remaining{font-size:20px;color:#ffb544;white-space:nowrap;}
+.milestone-row{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #ffffff0c;padding:10px 0;}
+.milestone-row:last-child{border-bottom:0;}.milestone-name strong{font-size:14px;font-weight:500;}.milestone-row>span{font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.milestone-past{color:#9b9ba1;}.milestone-today,.milestone-future{color:#ffb544;}
+#extraFields .sheet-cashflow-row{display:flex;flex-direction:column;align-items:stretch;gap:9px;}
+#extraFields .sheet-cashflow-row .sheet-control{display:block;}
+#extraFields .sheet-cashflow{width:100%;box-sizing:border-box;resize:vertical;min-height:100px;max-height:240px;background:#121214;color:#f5f5f7;border:1px solid #ffffff14;border-radius:9px;padding:10px;line-height:1.5;font-size:16px;font-family:inherit;font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text;outline:0;}
+#extraFields .sheet-cashflow:focus{border-color:#ff9f0a88;}

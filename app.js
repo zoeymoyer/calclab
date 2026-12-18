@@ -921,13 +921,100 @@ const date=(label,value=todayISO)=>({label,type:"date",value});
 const signed=(v,suffix="",digits=2)=>(v>0?"+":"")+v.toFixed(digits)+suffix;
 const modeNames={mom:"环比",yoy:"同比",normal:"普通对比"};
 const unitNames={percent:"%",number:"",currency:"元"};
+/* V0.15.2 — unrounded financial calculations; presentation rounds to cents. */
+function validateLoan(p,n,annual,method){
+    if(!Number.isFinite(p)||p<=0||p>1e12||!Number.isInteger(n)||n<1||n>1200||!Number.isFinite(annual)||annual<0||annual>1000||!["annuity","principal"].includes(method))throw Error("本金须大于0且不超过1万亿，期限1–1200月，年利率0–1000%");
+}
 function loanValues(p,n,annual,method){
-    if(!(p>0)||!Number.isInteger(n)||n<1||n>1200||annual<0||annual>1000)throw Error("请检查金额、期限和利率");
-    const r=annual/1200;
-    const monthly=r===0?p/n:p*r/(-Math.expm1(-n*Math.log1p(r)));
+    validateLoan(p,n,annual,method);
+    const r=annual/1200,monthly=r===0?p/n:p*r/(-Math.expm1(-n*Math.log1p(r)));
     const total=method==="principal"?p+p*r*(n+1)/2:monthly*n;
     const first=method==="principal"?p/n+p*r:monthly,last=method==="principal"?p/n+p/n*r:monthly;
-    return {total,interest:total-p,first,last,ear:Math.expm1(12*Math.log1p(r))*100};
+    return {total,interest:Math.max(0,total-p),first,last,ear:Math.expm1(12*Math.log1p(r))*100};
+}
+function loanSchedule(p,n,annual,method){
+    const summary=loanValues(p,n,annual,method),r=annual/1200,log=Math.log1p(r),rows=[];
+    for(let k=1;k<=n;k++){
+        let principal,interest,balance,payment;
+        if(method==="principal"||r===0){principal=p/n;balance=k===n?0:p*(n-k)/n;interest=p*(n-k+1)/n*r;payment=principal+interest;}
+        else{const left=n-k;payment=summary.first;principal=payment*Math.exp(-(left+1)*log);interest=payment*(-Math.expm1(-(left+1)*log));balance=left===0?0:payment*(-Math.expm1(-left*log))/r;}
+        rows.push({period:k,payment,principal,interest,balance});
+    }
+    return rows;
+}
+const totalInterest=rows=>rows.reduce((sum,x)=>sum+x.interest,0);
+function shortenedLoanRows(balance,remaining,annual,method,originalPayment,originalPrincipal,prepaid){
+    if(balance<=0)return [];
+    const r=annual/1200,log=Math.log1p(r),rows=[];
+    if(method==="principal"||r===0){
+        const fixed=method==="principal"?originalPrincipal:originalPayment,n=Math.min(remaining,Math.max(1,Math.ceil(balance/fixed-1e-10)));
+        for(let k=1;k<=n;k++){const before=Math.max(0,balance-(k-1)*fixed),after=k===n?0:Math.max(0,balance-k*fixed),principal=before-after,interest=before*r;rows.push({period:k,payment:principal+interest,principal,interest,balance:after});}
+    }else{
+        // Stable closed form: B(k)=M/r*(1-exp(k*log(1+r)+log(delta))).
+        // delta includes the already-discounted remaining term and the extra principal.
+        const q=balance*r/originalPayment,logDelta=q<0.5?Math.log1p(-q):Math.log(Math.exp(-remaining*log)+prepaid*r/originalPayment);
+        const n=Math.min(remaining,Math.max(1,Math.ceil(-logDelta/log-1e-10)));let before=balance;
+        for(let k=1;k<=n;k++){
+            const after=k===n?0:Math.max(0,Math.min(before,originalPayment*(-Math.expm1(k*log+logDelta))/r)),principal=before-after,interest=before*r;
+            rows.push({period:k,payment:principal+interest,principal,interest,balance:after});before=after;
+        }
+    }
+    return rows;
+}
+function prepaymentData(p,n,annual,method,paid,amount,plan,fee=0){
+    validateLoan(p,n,annual,method);validAmount(fee);if(plan!=="full")validAmount(amount);
+    if(!Number.isInteger(paid)||paid<0||paid>=n)throw Error("已还期数须为0至贷款期限减1");
+    if(!["reduce","shorten","full"].includes(plan))throw Error("请选择提前还款方案");
+    const original=loanSchedule(p,n,annual,method),remaining=n-paid,balance=paid?original[paid-1].balance:p;
+    if(!(balance>0))throw Error("贷款已结清");
+    if(plan==="full")amount=balance;
+    if(!(amount>0)||amount>balance+Math.max(1e-7,balance*1e-14))throw Error("提前还款本金须大于0且不超过剩余本金；可选择全部结清");
+    amount=Math.min(amount,balance);const after=Math.max(0,balance-amount),baseline=original.slice(paid),oldInterest=totalInterest(baseline);
+    let rows=after===0?[]:plan==="reduce"?loanSchedule(after,remaining,annual,method):shortenedLoanRows(after,remaining,annual,method,original[0].payment,p/n,amount);
+    rows=rows.map(x=>({...x,period:x.period+paid}));
+    const newInterest=totalInterest(rows),saved=oldInterest-newInterest;
+    return {balance,amount,after,fee,remaining,months:rows.length,oldInterest,newInterest,saved,net:saved-fee,oldPayment:baseline[0].payment,newPayment:rows[0]?.payment||0,oldTotal:balance+oldInterest,newTotal:balance+newInterest+fee,rows};
+}
+function prepaymentRows(values){
+    const r=prepaymentData(...values);
+    return [["扣手续费净节省",money(r.net)],["节省利息",money(r.saved)],["提前还款前剩余本金",money(r.balance)],["本次提前偿还本金",money(r.amount)],["本次手续费",money(r.fee)],["提前还款后本金",money(r.after)],["原剩余期数",r.remaining+" 月"],["调整后剩余期数",r.months+" 月"],["缩短期数",r.remaining-r.months+" 月"],["原下期还款",money(r.oldPayment)],["新下期还款",money(r.newPayment)],["原剩余利息",money(r.oldInterest)],["调整后剩余利息",money(r.newInterest)],["原剩余总支出",money(r.oldTotal)],["新剩余总支出（含提前还款及费）",money(r.newTotal)]];
+}
+function parseCashFlows(raw){
+    const text=String(raw).normalize("NFKC").replace(/−/g,"-").trim();
+    if(!text||text.length>16000)throw Error("请输入现金流，最多16000字符");
+    const parts=text.split(/[\s,，;；]+/).filter(Boolean);
+    if(parts.length<2||parts.length>1201||parts.some(x=>!/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(x)))throw Error("请输入2–1201个金额，用换行、空格或逗号分隔；空缺期请填0");
+    const flows=parts.map(Number);if(flows.some(x=>!Number.isFinite(x)||Math.abs(x)>1e12))throw Error("单笔现金流绝对值须不超过1万亿");
+    return flows;
+}
+function periodicIRR(flows){
+    if(!Array.isArray(flows)||flows.length<2||flows.length>1201||flows.some(x=>!Number.isFinite(x)||Math.abs(x)>2e12))throw Error("现金流无效");
+    const terms=flows.map((v,i)=>({v,i,log:Math.log(Math.abs(v))})).filter(t=>t.v!==0);
+    let changes=0;for(let i=1;i<terms.length;i++)if(Math.sign(terms[i].v)!==Math.sign(terms[i-1].v))changes++;
+    if(changes===0)throw Error("现金流必须同时有正数和负数");
+    if(changes!==1)throw Error("现金流正负多次切换，IRR 可能多解或无解；本版仅计算一次符号变化的情况");
+    // Solve in log(1+r). Scaling prevents overflow when discount rates are near -100%.
+    const npvSign=x=>{let max=-Infinity;for(const t of terms)max=Math.max(max,t.log-t.i*x);let sum=0,c=0;for(const t of terms){const y=Math.sign(t.v)*Math.exp(t.log-t.i*x-max)-c,z=sum+y;c=(z-sum)-y;sum=z;}return sum;};
+    const atZero=npvSign(0);if(Math.abs(atZero)<1e-13)return {rate:0,logRate:0};
+    let lo=-64,hi=64,fl=npvSign(lo),fh=npvSign(hi);
+    if(Math.sign(fl)===Math.sign(fh))throw Error("IRR 超出数值计算范围");
+    for(let i=0;i<160;i++){const mid=(lo+hi)/2,f=npvSign(mid);if(f===0){lo=hi=mid;break;}if(Math.sign(f)===Math.sign(fl)){lo=mid;fl=f;}else hi=mid;if(hi-lo<1e-14)break;}
+    const logRate=(lo+hi)/2,rate=Math.expm1(logRate);return {rate,logRate};
+}
+function rateText(r){const p=r*100;if(!Number.isFinite(p))return "超出数值范围";if(Math.abs(p)>=1e9)return p.toExponential(3)+"%";return pct(Math.abs(p)<5e-10?0:p);}
+const irrPeriods={monthly:[12,"月"],quarterly:[4,"季度"],annual:[1,"年"],weekly:[52,"周"]};
+function irrRows([cadence,raw]){
+    const period=irrPeriods[cadence];if(!period)throw Error("请选择现金流周期");
+    const flows=parseCashFlows(raw),r=periodicIRR(flows),inflow=flows.reduce((a,v)=>a+Math.max(0,v),0),outflow=flows.reduce((a,v)=>a+Math.max(0,-v),0);
+    return [["有效年化 IRR",rateText(Math.expm1(r.logRate*period[0]))],[period[1]+"度 IRR",rateText(r.rate)],["名义年化（不复利）",rateText(r.rate*period[0])],["净现金流",money(inflow-outflow)],["流入合计",money(inflow)],["流出合计",money(outflow)],["现金流期数",String(flows.length-1)+" 期（另含期初）"]];
+}
+function reverseLoanRows([p,n,m,upfront=0,monthlyFee=0]){
+    validAmount(p,m,upfront,monthlyFee);
+    if(!(p>0&&m>0&&Number.isInteger(n)&&n>0&&n<=1200)||upfront>=p)throw Error("请检查到账本金、费用、月供与期限");
+    const net=p-upfront,payment=m+monthlyFee,total=payment*n+upfront;
+    if(payment*n<net-Math.max(1e-7,net*1e-14))throw Error("还款小于实际净到账，非负贷款利率无法成立；可使用 IRR 工具计算负收益率");
+    const r=periodicIRR([net,...Array(n).fill(-payment)]);
+    return [["月利率",rateText(r.rate)],["名义年利率",rateText(r.rate*12)],[upfront||monthlyFee?"有效年化 / 实际年化":"有效年化",rateText(Math.expm1(12*r.logRate))],[upfront||monthlyFee?"总融资成本（含费用）":"总利息",money(total-p)],[upfront||monthlyFee?"总计支付（含费用）":"总计还款",money(total)],...(upfront||monthlyFee?[["净到账本金",money(net)],["每月实付",money(payment)]]:[])];
 }
 
 function localDateTime(d,t="00:00"){const [y,m,day]=d.split("-").map(Number),[h,min]=t.split(":").map(Number);return new Date(y,m-1,day,h,min,0,0);}
@@ -998,13 +1085,35 @@ function countdownRows(values,now=new Date()){
     return [["事件",label],["目标时间",todayFor(target)+" "+String(target.getHours()).padStart(2,"0")+":"+String(target.getMinutes()).padStart(2,"0")],["自然日差",String(days(todayFor(target))-days(todayFor(now)))+" 天"],[diff<0?"已过去":"剩余时间",day+" 天 "+h+" 小时 "+m+" 分 "+s+" 秒"]];
 }
 function lifeData(birth,expected,now=todayISO()){
-    const elapsed=days(now)-days(birth);if(!Number.isFinite(elapsed)||elapsed<0||!Number.isInteger(expected)||expected<1||expected>150)throw Error("出生日期不能晚于今天，参考年龄为 1–150 岁");
+    const elapsed=strictDay(now)-strictDay(birth);if(elapsed<0||!Number.isInteger(expected)||expected<1||expected>150||+birth.slice(0,4)+expected>9999)throw Error("出生日期不能晚于今天，参考年龄为 1–150 岁");
     const year=+now.slice(0,4),by=+birth.slice(0,4);let age=year-by-(now<annualDate(birth,year)?1:0);
     const target=annualDate(birth,by+expected),total=days(target)-days(birth),ratio=elapsed/total;
     const anniversary=annualDate(birth,year),nextBirthday=anniversary<now?annualDate(birth,year+1):anniversary;
     const prevBirthday=annualDate(birth,+nextBirthday.slice(0,4)-1);
     const birthdayDays=days(nextBirthday)-days(now),birthdayRatio=(days(now)-days(prevBirthday))/(days(nextBirthday)-days(prevBirthday));
     return {age,elapsed,target,ratio,remaining:Math.max(0,days(target)-days(now)),nextBirthday,birthdayDays,birthdayRatio};
+}
+function lifeGridData(birth,expected,mode="year",now=todayISO()){
+    const r=lifeData(birth,expected,now),today=strictDay(now),year=+birth.slice(0,4),rows=[];let complete=0,current=0,future=0;
+    if(!["year","month","week"].includes(mode))throw Error("方格粒度无效");
+    for(let age=0;age<expected;age++){
+        const start=strictDay(annualDate(birth,year+age)),end=strictDay(annualDate(birth,year+age+1)),cells=[];
+        const add=(a,b)=>{const status=b<=today?"complete":a<=today?"current":"future";if(status==="complete")complete++;else if(status==="current")current++;else future++;cells.push(status);};
+        if(mode==="year")add(start,end);
+        else if(mode==="month")for(let m=0;m<12;m++)add(strictDay(clampedMonth(birth,age*12+m)),strictDay(clampedMonth(birth,age*12+m+1)));
+        else for(let d=start;d<end;d+=7)add(d,Math.min(d+7,end));
+        rows.push(cells);
+    }
+    return {rows,complete,current,future,total:complete+current+future,ratio:r.ratio};
+}
+function lifeMilestones(birth,now=todayISO()){
+    const start=strictDay(birth),today=strictDay(now);if(today<start)throw Error("出生日期不能晚于今天");
+    const items=[],add=(name,d)=>items.push({name,date:d,delta:strictDay(d)-today}),year=+birth.slice(0,4),byDay=(name,n)=>{const d=iso(start+n);if(d.length===10)add(name,d);};
+    add("出生",birth);add("满月",clampedMonth(birth,1));byDay("出生满 42 天",42);byDay("出生满 100 天",100);
+    if(year<9999){add("满 6 个月",clampedMonth(birth,6));}
+    for(const n of [1000,5000,10000,20000,30000,40000,50000])byDay("出生满 "+n.toLocaleString("zh-CN")+" 天",n);
+    for(const a of [1,2,3,5,10,12,16,18,20,25,30,35,40,50,60,70,80,90,100])if(year+a<=9999)add(a+" 周岁",annualDate(birth,year+a));
+    return items.sort((a,b)=>a.date.localeCompare(b.date));
 }
 function rmbUpper(raw){
     const str=String(raw).trim();if(!/^\d{1,12}(?:\.\d{0,2})?$/.test(str))throw Error("请输入非负金额，整数最多12位，小数最多2位");
@@ -1183,12 +1292,14 @@ const extraConfig={
  datediff:{title:"日期间隔 / 距今",hint:"默认结束日为今天；不含起始日，按自然日相减",fields:[date("起始日期"),date("结束日期")],calc:([a,b])=>{const d=days(b)-days(a);return [["日期差",d+" 天"],[d<0?"距离起始日还有":"相隔",Math.abs(d)+" 天"],["包含首尾两日",Math.abs(d)+1+" 天"]];}},
  year:{title:"年度进度",hint:"按完整自然日计算进度，不含所选日期当天",fields:[date("日期")],calc:([d])=>{const y=Number(d.slice(0,4)),start=days(y+"-01-01"),end=days((y+1)+"-01-01"),n=days(d)-start,len=end-start;return [["今年第几天",(n+1)+" / "+len],["已完整过去",n+" 天"],["今年剩余（不含当天）",(len-n-1)+" 天"],["年度进度",pct(n/len*100)]];}},
  age:{title:"年龄 / 生日",hint:"按公历周岁计算；2 月 29 日生日在非闰年按 2 月 28 日计算倒计时。",fields:[date("出生日期",""),date("计算日期")],calc:([birth,now])=>{if(days(birth)>days(now))throw Error("出生日期不能晚于计算日期");const y=+now.slice(0,4),by=+birth.slice(0,4),m=+birth.slice(5,7),d=+birth.slice(8,10);const birthday=year=>iso(Date.UTC(year,m-1,Math.min(d,new Date(Date.UTC(year,m,0)).getUTCDate()))/86400000);let next=birthday(y),age=y-by-(now<next?1:0);if(next<now)next=birthday(y+1);return [["周岁",age+" 岁"],["精确年龄",(()=>{const a=preciseAge(birth,now);return a.years+" 岁 "+a.months+" 个月 "+a.days+" 天";})()],["出生至今",days(now)-days(birth)+" 天"],["下次生日",next],["生日倒计时",days(next)-days(now)+" 天"]];}},
- loan:{title:"贷款计算器",hint:"按月还款、固定年利率、无其他费用计算。有效年化 = (1 + 月利率)¹² − 1。",fields:[number("贷款金额","元"),number("贷款期限","月"),number("年利率","%"),choice("还款方式",[["annuity","等额本息"],["principal","等额本金"]])],calc:([p,n,a,m])=>{const r=loanValues(p,n,a,m);return [["总利息",money(r.interest)],["总计还款",money(r.total)],[m==="principal"?"首月应还":"每月应还",money(r.first)],...(m==="principal"?[["末月应还",money(r.last)]]:[]),["有效年化",pct(r.ear)]];}},
- reverse:{title:"反推贷款利率",hint:"等额本息、固定月供、无额外费用；实际到账本金用于反推现金流利率。",fields:[number("实际到账本金","元"),number("贷款期限","月"),number("每月还款","元")],calc:([p,n,m])=>{if(!(p>0&&m>0&&Number.isInteger(n)&&n>0&&n<=1200))throw Error("请检查本金、月供和期限");if(m*n<p-1e-7)throw Error("总还款小于本金，无法反推非负利率");let lo=0,hi=1;const payment=r=>r===0?p/n:p*r/(-Math.expm1(-n*Math.log1p(r)));while(payment(hi)<m&&hi<1e6)hi*=2;if(payment(hi)<m)throw Error("利率超出计算范围");for(let i=0;i<100;i++){const mid=(lo+hi)/2;if(payment(mid)>m)hi=mid;else lo=mid;}const r=(lo+hi)/2;return [["月利率",pct(r*100)],["名义年利率",pct(r*1200)],["有效年化",pct(Math.expm1(12*Math.log1p(r))*100)],["总利息",money(m*n-p)],["总计还款",money(m*n)]];}},
+ loan:{title:"贷款计算器",hint:"按月还款、固定年利率、无其他费用。有效年化 = (1 + 月利率)¹² − 1；明细按未舍入金额计算，展示保留2位小数。",fields:[number("贷款金额","元"),number("贷款期限","月"),number("年利率","%"),choice("还款方式",[["annuity","等额本息"],["principal","等额本金"]])],calc:([p,n,a,m])=>{const r=loanValues(p,n,a,m);return [["总利息",money(r.interest)],["总计还款",money(r.total)],[m==="principal"?"首月应还":"每月应还",money(r.first)],...(m==="principal"?[["末月应还",money(r.last)]]:[]),["有效年化",pct(r.ear)]];}},
+ prepayment:{title:"提前还贷",hint:"假设在第K期正常还款后立即提前偿还本金，利率不变，无日计息。缩短期限时，等额本息保持原月供，等额本金保持原每期本金；结果为模型估算，实际以贷款合同为准。",fields:[number("原贷款金额","元"),number("原贷款期限","月"),number("年利率","%"),choice("原还款方式",[["annuity","等额本息"],["principal","等额本金"]]),number("已还期数","月","0"),number("提前偿还本金","元"),choice("还款方案",[["reduce","期限不变，降低月供"],["shorten","月供/本金不变，缩短期限"],["full","全部结清"]]),number("提前还款手续费","元","0")],calc:prepaymentRows},
+ reverse:{title:"反推贷款利率",hint:"固定等额月供，按期末现金流反推。到账时另付费用与每月服务费分别填写；已扣在净到账金额中的费用请勿重复填写。实际年化为月 IRR 复利12期。",fields:[number("实际到账本金","元"),number("贷款期限","月"),number("每月还款","元"),number("到账时另付费用","元","0"),number("每月另付费用","元","0")],calc:reverseLoanRows},
+ irr:{title:"IRR / 实际年化",hint:"首笔为期初现金流，后续每一笔为等间隔期末现金流。支出为负、收入为正；缺失期填0。可按换行、逗号或空格分隔，支持一次正负符号变化的现金流，不将多解场景强行输出单一结果。",fields:[choice("现金流间隔",[["monthly","每月"],["quarterly","每季度"],["annual","每年"],["weekly","每周（52期/年）"]]),{label:"现金流（期初 → 各期末）",type:"textarea",value:"",placeholder:"例如：-10000\n3000\n4000\n5000"}],calc:irrRows},
  discount:{title:"折扣计算器",hint:"输入原价与折扣百分比，例如 80% 即 8 折。",fields:[number("原价","元"),number("折扣","%","80")],calc:([p,d])=>{if(p<0||d<0||d>100)throw Error("原价不能为负，折扣应在 0–100%");return [["折后价",money(p*d/100)],["优惠金额",money(p*(1-d/100))],["折数",formatNumber(d/10)+" 折"]];}},
  discountReverse:{title:"反推折扣",hint:"折扣 = 支付价 ÷ 原价；优惠率 = 1 − 折扣。",fields:[number("支付价","元"),number("原价","元")],calc:([paid,original])=>{if(original<=0||paid<0||paid>original)throw Error("原价须大于 0，支付价须在 0 至原价之间");const r=paid/original;return [["折数",formatNumber(r*10)+" 折"],["折扣比例",pct(r*100)],["优惠率",pct((1-r)*100)],["优惠金额",money(original-paid)]];}},
  countdown:{title:"倒计时 / 纪念日",hint:"设备当地时间。周末与下班计入 2026–2027 官方调休，其他年份按普通周末；生日和纪念日公历每年重复，支持农历生日、重复周期。公历或农历月末不足时按当月末；闰月生日遇无该闰月年份按普通月。",fields:[choice("事件类型",[["weekend","周末"],["offwork","下班"],["holiday","下个节假日"],["birthday","生日（公历）"],["lunarBirthday","生日（农历）"],["anniversary","纪念日"],["custom","自定义"]]),{label:"名称（选填）",type:"text",value:"",optional:true},date("日期"),{label:"时间",type:"time",value:"18:00"},choice("选择节假日",[["nearest","最近的节假日"],...holidayStarts.map(([d,n])=>[d,d.slice(0,4)+" "+n+" · "+d.slice(5)])]),choice("重复周期",Object.entries(repeatNames)),choice("农历生日月份",lunarMonthNames.map((m,i)=>[String(i+1),m+"月"])),choice("农历生日日期",Array.from({length:30},(_,i)=>[String(i+1),lunarDayName(i+1)])),choice("闰月生日",[["no","非闰月"],["yes","优先闰月"]])],calc:values=>countdownRows(values)},
- life:{title:"人生旅程",hint:"参考年龄可自行调整，仅是时间进度假设，不代表预期寿命。按公历自然日计算。",fields:[date("出生日期",""),number("参考年龄","岁","80"),{label:"名称",type:"text",value:"",optional:true}],calc:([birth,target])=>{const r=lifeData(birth,target);return [["当前年龄",r.age+" 周岁"],["已经历",r.elapsed+" 天"],["精确年龄",(()=>{const a=preciseAge(birth,todayISO());return a.years+" 岁 "+a.months+" 个月 "+a.days+" 天";})()],["人生周数",Math.floor(r.elapsed/7)+" 周 "+r.elapsed%7+" 天"],["参考目标日期",r.target],["人生进度",pct(r.ratio*100)],["距离参考目标",r.remaining+" 天"],["下次生日",r.nextBirthday],["生日倒计时",r.birthdayDays+" 天"]];}},
+ life:{title:"人生旅程",hint:"参考年龄可自行调整，仅是时间进度假设，不代表预期寿命。按公历自然日计算，里程碑均为时间节点，不代表成长发育标准。",fields:[date("出生日期",""),number("参考年龄","岁","80"),{label:"名称",type:"text",value:"",optional:true}],calc:([birth,target])=>{const r=lifeData(birth,target);return [["当前年龄",r.age+" 周岁"],["已经历",r.elapsed+" 天"],["精确年龄",(()=>{const a=preciseAge(birth,todayISO());return a.years+" 岁 "+a.months+" 个月 "+a.days+" 天";})()],["人生周数",Math.floor(r.elapsed/7)+" 周 "+r.elapsed%7+" 天"],["参考目标日期",r.target],["人生进度",pct(r.ratio*100)],["距离参考目标",r.remaining+" 天"],["下次生日",r.nextBirthday],["生日倒计时",r.birthdayDays+" 天"]];}},
  rmb:{title:"人民币大写",hint:"支持非负人民币金额，最多12位整数、2位小数。",fields:[{label:"金额",type:"number",unit:"元",value:"",raw:true}],calc:([raw])=>[["人民币大写",rmbUpper(raw)]]},
  unit:{title:"单位换算",hint:"点击任意单位输入数值，其他单位实时联动。",fields:[],calc:([kind,v,a,b])=>[["换算结果",formatNumber(convertUnit(kind,v,a,b))+" "+unitSymbol(kind,b)]]},
  custom:{title:"自定义公式",hint:"使用变量 A、B 和 + − × ÷ ^ ( )。例如 (B-A)/B*100；单位仅用于显示。",fields:[{label:"公式",type:"text",value:"(B-A)/B*100"},number("A"),number("B"),choice("结果单位",[["%","%"],["pp","pp"],["","无单位"],["元","元"]])],calc:([formula,a,b,u])=>{if(!/^[AB0-9.\s+\-−×÷*/^()]+$/i.test(formula)||formula.length>180)throw Error("公式仅支持 A、B、数字及基本运算");const exp=formula.toUpperCase().replace(/A/g,"("+a+")").replace(/B/g,"("+b+")");const result=evaluateExpression(exp);if(result===null||!Number.isFinite(result))throw Error("公式无效");return [["计算结果",formatNumber(result)+u]];}}
@@ -1357,8 +1468,9 @@ function openExtra(key,values,profileId=null){
     cfg.fields.forEach((field,i)=>{
         const row=document.createElement("div");row.className="sheet-row";const label=document.createElement("span");label.className="sheet-label";label.textContent=field.label;row.append(label);
         const control=document.createElement("span");control.className="sheet-control";
-        const inp=document.createElement(field.type==="number"?"button":field.type==="select"?"select":"input");inp.dataset.field=String(i);inp.setAttribute("aria-label",field.label);
+        const inp=document.createElement(field.type==="number"?"button":field.type==="select"?"select":field.type==="textarea"?"textarea":"input");inp.dataset.field=String(i);inp.setAttribute("aria-label",field.label);
         if(field.type==="select"){for(const [value,name] of field.options)inp.add(new Option(name,value));}
+        else if(field.type==="textarea"){row.classList.add("sheet-cashflow-row");inp.className="sheet-cashflow";inp.rows=5;inp.maxLength=16000;inp.placeholder=field.placeholder||"";inp.spellcheck=false;inp.addEventListener("focus",closeToolKeyboard);}
         else if(field.type==="number"){inp.type="button";inp.className="sheet-number";inp.addEventListener("click",()=>focusToolInput(inp));}else{inp.type=["date","time"].includes(field.type)?field.type:"text";inp.addEventListener("focus",closeToolKeyboard);if(inp.type==="text"){inp.enterKeyHint="done";inp.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing&&e.keyCode!==229){e.preventDefault();releaseNativeEditor(extraDialog);queueViewportSync();}});}}
         inp.value=values?.[i]??(typeof field.value==="function"?field.value():field.value);
         if(field.type==="number")renderToolNumber(inp);
@@ -1368,7 +1480,7 @@ function openExtra(key,values,profileId=null){
         const onFieldChange=()=>{
             if(inp.value===lastInputValue)return;
             lastInputValue=inp.value;
-            if(key==="metric")updateMetricFields();if(key==="countdown")updateCountdownFields();if(key==="lunar")updateLunarFields();calcExtra();
+            if(key==="metric")updateMetricFields();if(key==="countdown")updateCountdownFields();if(key==="lunar")updateLunarFields();if(key==="prepayment")updatePrepaymentFields();calcExtra();
         };
         inp.addEventListener("input",onFieldChange);
         inp.addEventListener("change",onFieldChange);
@@ -1378,7 +1490,7 @@ function openExtra(key,values,profileId=null){
     });
     if(key==="life"){const nameRow=extraFields.querySelector('[data-field="2"]')?.closest(".sheet-row");if(nameRow)extraFields.prepend(nameRow);}
     if(key==="metric")updateMetricFields();
-    if(key==="countdown")updateCountdownFields();if(key==="lunar")updateLunarFields();
+    if(key==="countdown")updateCountdownFields();if(key==="lunar")updateLunarFields();if(key==="prepayment")updatePrepaymentFields();
     if(!extraDialog.open){extraDialog.showModal();focusPanel(extraDialog);}
     extraDialog.querySelector(".sheet-body").scrollTop=0;calcExtra();
 }
@@ -1448,7 +1560,7 @@ for(const target of [sheetHandle,sheetHead]){
 sheetHandle.addEventListener("click",()=>{if(!suppressHandleClick)closeToolSheet();suppressHandleClick=false;});
 extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")){releaseNativeEditor(extraDialog);if(activeToolInput)closeToolKeyboard();}});
 
-document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);if(activeExtra==="formulaLibrary"){await saveFormulaCalculation();return;}const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){persistCountdown(r);return;}if(activeExtra==="life"){persistLifeResult(r);return;}await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch(e){extraStatus.textContent=activeExtra==="life"?e.message:"历史保存失败";}};
+document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);if(activeExtra==="formulaLibrary"){await saveFormulaCalculation();return;}const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){persistCountdown(r);return;}if(activeExtra==="life"){persistLifeResult(r);return;}await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+(activeExtra==="irr"?parseCashFlows(r.values[1]).length+" 笔现金流 · "+irrPeriods[r.values[0]][1]+"度":r.values.join(" / ")),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch(e){extraStatus.textContent=activeExtra==="life"?e.message:"历史保存失败";}};
 document.getElementById("extraCopy").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
 
 /* Measure the real standalone layout viewport; safe-area padding is handled by CSS. */
@@ -1527,7 +1639,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.15.1 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.15.2 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1598,9 +1710,85 @@ function updateLunarFields(){
     const lunar=inputs[0].value==="lunar";inputs[1].closest(".sheet-row").hidden=lunar;
     for(let i=2;i<6;i++)inputs[i].closest(".sheet-row").hidden=!lunar;
 }
+function updatePrepaymentFields(){
+    const inputs=extraFields.querySelectorAll("[data-field]");if(inputs.length===8)inputs[5].closest(".sheet-row").hidden=inputs[6].value==="full";
+}
+const schedulePageSize=12,lifeGridLabels={year:"年",month:"月",week:"周"};
+let lifeGridMode="year",lifeMilestonesExpanded=false;
+function scheduleCsv(rows){
+    return "\uFEFF"+["期数,本期还款（元）,本金（元）,利息（元）,剩余本金（元）",...rows.map(x=>[x.period,...[x.payment,x.principal,x.interest,x.balance].map(v=>v.toFixed(2))].join(","))].join("\r\n");
+}
+function renderLoanSchedule(values){
+    toolSupplement.replaceChildren();if(!values)return;
+    const prepay=activeExtra==="prepayment",rows=prepay?prepaymentData(...values).rows:loanSchedule(...values);
+    const section=uiEl("section","loan-detail"),header=uiEl("div","detail-head"),name=uiEl("strong","",prepay?"调整后还款明细":"还款明细");
+    const exportButton=uiButton("导出 CSV","detail-action schedule-export",()=>{downloadLocalFile("CalcLab-"+(prepay?"提前还贷":"还款明细")+"-"+todayISO()+".csv",scheduleCsv(rows),"text/csv;charset=utf-8");extraStatus.textContent="已发起导出（"+rows.length+" 期）";});
+    exportButton.disabled=!rows.length;header.append(name,exportButton);section.append(header);
+    const note=uiEl("div","detail-note",prepay?"以下仅为提前还款后的正常还款，不含本次一次性本金和手续费。":"按期末余额计算；各期金额显示两位小数，逐项舍入相加可能与总额存在分位差。");section.append(note);
+    if(!rows.length){section.append(uiEl("div","sheet-placeholder","贷款已结清，无后续还款。"));toolSupplement.append(section);return;}
+    const viewport=uiEl("div","schedule-viewport"),table=uiEl("table","schedule-table"),thead=uiEl("thead"),headerRow=uiEl("tr"),tbody=uiEl("tbody"),pager=uiEl("div","schedule-pager");
+    viewport.setAttribute("role","region");viewport.setAttribute("aria-label","逐期还款明细，可横向滚动");viewport.tabIndex=0;
+    for(const h of ["期数","本期还款","本金","利息","剩余本金"]){const th=uiEl("th","",h);th.scope="col";headerRow.append(th);}
+    thead.append(headerRow);table.append(thead,tbody);viewport.append(table);section.append(viewport,pager);
+    let page=0;const maxPage=Math.ceil(rows.length/schedulePageSize)-1,position=uiEl("span","schedule-position");
+    const prev=uiButton("‹ 上一页","detail-action schedule-prev",()=>{if(page>0){page--;renderPage();}}),next=uiButton("下一页 ›","detail-action schedule-next",()=>{if(page<maxPage){page++;renderPage();}});
+    function renderPage(){
+        const batch=rows.slice(page*schedulePageSize,(page+1)*schedulePageSize),fmt=new Intl.NumberFormat("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:displayPrefs.grouping});tbody.replaceChildren();
+        for(const x of batch){const tr=uiEl("tr");for(const [j,v] of [x.period,x.payment,x.principal,x.interest,x.balance].entries())tr.append(uiEl("td","",j===0?String(v):fmt.format(v)));tbody.append(tr);}
+        position.textContent=batch[0].period+"–"+batch.at(-1).period+" 期 / "+rows.length+" 笔";prev.disabled=page===0;next.disabled=page===maxPage;
+    }
+    pager.append(prev,position,next);renderPage();toolSupplement.append(section);
+}
+function drawLifeGrid(canvas,data,mode){
+    const W=640,pad=mode==="year"?22:55,right=16,cols=mode==="year"?10:mode==="month"?12:53,rowCount=mode==="year"?Math.ceil(data.rows.length/10):data.rows.length;
+    const gap=mode==="year"?5:mode==="month"?4:2,step=(W-pad-right)/cols,cellW=step-gap,rowH=mode==="year"?step:mode==="month"?16:12,H=20+rowCount*rowH+Math.floor((rowCount-1)/(mode==="year"?10:10))*4;
+    canvas.width=W*2;canvas.height=H*2;canvas.style.aspectRatio=W+" / "+H;
+    const ctx=canvas.getContext("2d");if(!ctx)return;ctx.scale(2,2);ctx.clearRect(0,0,W,H);
+    ctx.font="500 "+(mode==="year"?20:17)+"px -apple-system,BlinkMacSystemFont,sans-serif";ctx.textBaseline="middle";
+    const colors={complete:"#ff9f0a",current:"#ffe2ad",future:"#3d3d43"};
+    function tile(col,row,status,label){
+        const x=pad+col*step,y=8+row*rowH+Math.floor(row/10)*4,cellH=rowH-gap;
+        ctx.fillStyle=colors[status];ctx.fillRect(x,y,cellW,cellH);
+        if(label!==undefined){ctx.fillStyle=status==="future"?"#b9b9c0":"#1c1c1e";ctx.textAlign="center";ctx.fillText(String(label),x+cellW/2,y+cellH/2);}
+    }
+    for(let age=0;age<data.rows.length;age++){
+        if(mode==="year")tile(age%10,Math.floor(age/10),data.rows[age][0],age+1);
+        else{
+            if(age%5===0){ctx.fillStyle="#a5a5ac";ctx.textAlign="right";ctx.font="500 16px -apple-system,BlinkMacSystemFont,sans-serif";ctx.fillText(String(age),pad-6,8+age*rowH+Math.floor(age/10)*4+(rowH-gap)/2);}
+            data.rows[age].forEach((status,col)=>tile(col,age,status));
+        }
+    }
+}
+function renderLifeVisuals(values){
+    const [birth,expected]=values,now=todayISO(),grid=uiEl("section","life-grid-panel"),head=uiEl("div","detail-head"),tabs=uiEl("div","life-grid-tabs"),canvas=uiEl("canvas","life-grid-canvas"),summary=uiEl("div","life-grid-summary"),note=uiEl("div","detail-note");
+    canvas.setAttribute("role","img");head.append(uiEl("strong","","人生方格"),tabs);tabs.setAttribute("role","group");tabs.setAttribute("aria-label","人生方格粒度");
+    const legend=uiEl("div","life-grid-legend");
+    for(const [status,label] of [["complete","已完整度过"],["current","当前"],["future","未到达参考节点"]]){const item=uiEl("span","life-grid-key");item.append(uiEl("i","life-grid-dot "+status),uiEl("span","",label));legend.append(item);}
+    function renderGrid(){
+        const data=lifeGridData(birth,expected,lifeGridMode,now),unit=lifeGridLabels[lifeGridMode];
+        for(const b of tabs.children)b.setAttribute("aria-pressed",String(b.dataset.mode===lifeGridMode));
+        summary.textContent="已度过 "+formatNumber(data.complete)+" / "+formatNumber(data.total)+" 个"+unit+"格";
+        canvas.setAttribute("aria-label",summary.textContent+"，当前 "+data.current+" 格，未来 "+data.future+" 格");
+        note.textContent=lifeGridMode==="year"?"每格为一个生日年，数字为该格结束时的周岁。":lifeGridMode==="month"?"每行是一个生日年，每格为一个公历月；行首数字为该年的起始周岁。":"每行是一个生日年，每格7天，年末不足一周单列一格；行首数字为起始周岁。";
+        drawLifeGrid(canvas,data,lifeGridMode);
+    }
+    for(const [mode,label] of Object.entries(lifeGridLabels)){const b=uiButton(label,"life-grid-tab",()=>{lifeGridMode=mode;renderGrid();});b.dataset.mode=mode;tabs.append(b);}
+    grid.append(head,summary,legend,canvas,note);renderGrid();
+    const milestones=uiEl("section","milestone-panel"),mhead=uiEl("div","detail-head"),list=uiEl("div","milestone-list"),all=lifeMilestones(birth,now);
+    const next=all.find(x=>x.delta>=0);mhead.append(uiEl("strong","","成长与时间里程碑"));
+    const toggle=uiButton("展开全部","detail-action milestone-toggle",()=>{lifeMilestonesExpanded=!lifeMilestonesExpanded;renderMilestones();});mhead.append(toggle);milestones.append(mhead);
+    if(next){const featured=uiEl("div","milestone-next"),left=uiEl("div","milestone-next-label");left.append(uiEl("small","",next.delta===0?"今天的里程碑":"下一个里程碑"),uiEl("strong","",next.name),uiEl("small","",next.date));featured.append(left,uiEl("strong","milestone-remaining",next.delta===0?"今天":formatNumber(next.delta)+" 天"));milestones.append(featured);}
+    function renderMilestones(){
+        toggle.textContent=lifeMilestonesExpanded?"收起":"展开全部";toggle.setAttribute("aria-expanded",String(lifeMilestonesExpanded));list.replaceChildren();
+        const shown=lifeMilestonesExpanded?all:[...all.filter(x=>x.delta<0).slice(-2),...all.filter(x=>x.delta>=0).slice(0,4)];
+        for(const x of shown){const row=uiEl("div","milestone-row"),left=uiEl("div","milestone-name");left.append(uiEl("strong","",x.name),uiEl("small","",x.date));row.append(left,uiEl("span",x.delta===0?"milestone-today":x.delta<0?"milestone-past":"milestone-future",x.delta===0?"今天":x.delta<0?"已过 "+formatNumber(-x.delta)+" 天":"还有 "+formatNumber(x.delta)+" 天"));list.append(row);}
+    }
+    renderMilestones();milestones.append(list,uiEl("div","detail-note","日期按出生后完整自然日或公历周年计算，仅用于记录时间，不是医学发育标准。"));toolSupplement.append(grid,milestones);
+}
 function renderToolSupplement(values){
-    toolSupplement.hidden=!["countdown","life"].includes(activeExtra);
+    toolSupplement.hidden=!["countdown","life","loan","prepayment"].includes(activeExtra);
     if(toolSupplement.hidden)return;
+    if(activeExtra==="loan"||activeExtra==="prepayment"){renderLoanSchedule(values);return;}
     if(activeExtra==="life"){
         toolSupplement.replaceChildren();
         const all=lifeProfiles(),selected=all.find(p=>p.id===lifeActiveId);
@@ -1632,7 +1820,7 @@ function renderToolSupplement(values){
             const del=document.createElement("button");del.type="button";del.className="countdown-delete life-clear";del.setAttribute("aria-label","移除 "+item.values[2]);del.textContent="×";del.onclick=()=>{if(!window.confirm("移除「"+item.values[2]+"」的人生档案？"))return;try{deleteLifeProfile(item.id);}catch(e){extraStatus.textContent=e.message;}};row.append(b,del);list.append(row);
         }
         if(!all.length){const empty=document.createElement("div");empty.className="sheet-placeholder";empty.textContent="暂无档案，可保存自己或家人的人生旅程。";list.append(empty);}
-        toolSupplement.append(list);return;
+        toolSupplement.append(list);if(values)renderLifeVisuals(values);return;
     }
     // Keep rows stable during the second-by-second refresh. Rebuild only for ordering or selection changes.
     const items=sortedCountdowns(),signature=JSON.stringify([countdownActiveId,countdownSortMode,items.map(x=>[x.id,!!x.pinned])]);
@@ -1687,7 +1875,7 @@ applyDisplayPrefs();
 let bodyHold=null,bodyBlockUntil=0;
 const sheetBody=extraDialog.querySelector(".sheet-body");
 function holdStart(e){
-    if(!extraDialog.open||extraMore.getAttribute("aria-expanded")==="true"||e.target.closest("input,select,textarea,.countdown-delete,.countdown-pin,.countdown-add,.countdown-save,.library-action,.tool-pref-action,.library-icon,.formula-card"))return;
+    if(!extraDialog.open||extraMore.getAttribute("aria-expanded")==="true"||e.target.closest("input,select,textarea,.schedule-viewport,.detail-action,.life-grid-tab,.countdown-delete,.countdown-pin,.countdown-add,.countdown-save,.library-action,.tool-pref-action,.library-icon,.formula-card"))return;
     const p=e.touches?.[0]||e;if(e.touches&&e.touches.length!==1)return;
     bodyHold={x:p.clientX,y:p.clientY,t:performance.now(),offset:0,dragging:false,cancel:false};
 }
@@ -1938,8 +2126,8 @@ for(const [id,key,fn] of [["formulaBack","back",openFormulaList],["formulaEdit",
 let formulaViewportFrame=0;
 function syncFormulaViewport(){
     const panel=extraDialog,v=window.visualViewport;
-    if(!panel.open||!panel.classList.contains("formula-editor-view")||!matchMedia("(max-width:767px)").matches)return;
-    const active=document.activeElement,editing=panel.contains(active)&&active.matches(".formula-editor-input");
+    if(!panel.open||!(panel.classList.contains("formula-editor-view")||activeExtra==="irr")||!matchMedia("(max-width:767px)").matches)return;
+    const active=document.activeElement,editing=panel.contains(active)&&active.matches(".formula-editor-input,#extraFields textarea");
     const layoutHeight=window.innerHeight,visibleHeight=Math.floor(v?.height||layoutHeight),offset=Math.max(0,v?.offsetTop||0);
     const safe=parseFloat(getComputedStyle(document.querySelector(".mobile-calculator")).paddingTop)||0;
     // Keep the sheet in the actual visual viewport; don't subtract the keyboard twice.
@@ -1972,7 +2160,7 @@ function classifyHistory(item){
     const k=item.metadata?.key;
     if(["metric","gap","share"].includes(k))return "metric";
     if(["dateadd","datediff","year","age","countdown","life","workdays","timediff","lunar"].includes(k))return "date";
-    if(["loan","reverse","discount","discountReverse","deposit","shopping","unitprice"].includes(k))return "finance";
+    if(["loan","prepayment","reverse","irr","discount","discountReverse","deposit","shopping","unitprice"].includes(k))return "finance";
     if(["splitbill","fuel","electric"].includes(k))return "daily";
     if(["unit","rmb","exchange"].includes(k))return "convert";
     if(["custom","formulaLibrary"].includes(k))return "formula";return "other";
@@ -2072,7 +2260,7 @@ document.getElementById("exportHistoryCsv").onclick=()=>{
 const BACKUP_KEYS=["calclab-decimals","calclab-history-size","calclab-grouping","calclab-angle-mode","calclab-memory","calclab-last-answer","calclab-countdowns","calclab-life-profiles","calclab-life-selected","calclab-life-profile","calclab-tool-prefs","calclab-formula-library"];
 const BACKUP_MAX=8*1024*1024;
 function backupSettings(){return Object.fromEntries(BACKUP_KEYS.map(k=>[k,localStorage.getItem(k)]));}
-async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.15.1",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
+async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.15.2",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
 function safeBackupTree(x,depth=0){
     if(depth>24)throw Error("备份嵌套层级过深");
     if(x===null||typeof x==="boolean")return;
