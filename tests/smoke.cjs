@@ -640,7 +640,7 @@ async function test(engine, name) {
         assert.deepEqual(saved,{category:"daily",values:[100,3],found:true});
         await page.locator(".sheet-handle").click();
         assert.ok(!(await page.evaluate(()=>anyOverlayOpen())));
-        await page.evaluate(()=>localWrite(TOOL_PREFS_KEY,previous));
+        await page.evaluate(p=>localWrite(TOOL_PREFS_KEY,p),previous);
       }
       assert.deepEqual(errors,[]);
       console.log(name,width,height,"passed");
