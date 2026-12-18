@@ -970,16 +970,17 @@ function rmbUpper(raw){
 const savedCountdowns=()=>{try{const a=JSON.parse(settings.getItem("calclab-countdowns")||"[]");return Array.isArray(a)?a:[];}catch{return [];}};
 function saveCountdown(values){countdownTarget(values);const a=savedCountdowns();a.unshift({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),values});settings.setItem("calclab-countdowns",JSON.stringify(a.slice(0,100)));}
 const units={
- length:[["km","千米",1000],["m","米",1],["dm","分米",.1],["cm","厘米",.01],["mm","毫米",.001],["um","微米",1e-6],["nm","纳米",1e-9],["pm","皮米",1e-12],["mi","英里",1609.344],["yd","码",.9144],["ft","英尺",.3048],["in","英寸",.0254],["nmi","海里",1852]],
+ length:[["km","千米",1000],["m","米",1],["dm","分米",.1],["cm","厘米",.01],["mm","毫米",.001],["um","微米",1e-6],["nm","纳米",1e-9],["pm","皮米",1e-12],["mi","英里",1609.344],["yd","码",.9144],["ft","英尺",.3048],["in","英寸",.0254],["nmi","海里",1852],["chi","市尺",1/3],["cun","市寸",1/30],["zhang","市丈",10/3]],
  area:[["km2","平方千米",1e6],["m2","平方米",1],["dm2","平方分米",.01],["cm2","平方厘米",1e-4],["mm2","平方毫米",1e-6],["ha","公顷",1e4],["a","公亩",100],["mu","亩",2000/3],["acre","英亩",4046.8564224],["ft2","平方英尺",.09290304]],
  volume:[["m3","立方米",1000],["L","升",1],["dm3","立方分米",1],["mL","毫升",.001],["cm3","立方厘米",.001],["mm3","立方毫米",1e-6],["gal","美制加仑",3.785411784],["qt","美制夸脱",.946352946],["floz","美制液盎司",.0295735295625]],
- mass:[["kg","千克",1],["g","克",.001],["mg","毫克",1e-6],["ug","微克",1e-9],["t","吨",1000],["q","公担",100],["ct","克拉",.0002],["jin","斤",.5],["lb","磅",.45359237],["oz","盎司",.028349523125]],
+ mass:[["kg","千克",1],["g","克",.001],["mg","毫克",1e-6],["ug","微克",1e-9],["t","吨",1000],["q","公担",100],["ct","克拉",.0002],["jin","市斤",.5],["liang","市两",.05],["qian","市钱",.005],["lb","磅",.45359237],["oz","盎司",.028349523125]],
  temperature:[["c","摄氏度"],["f","华氏度"],["k","开尔文"]],
  speed:[["m/s","米/秒",1],["km/s","千米/秒",1000],["km/h","千米/小时",1/3.6],["c","光速",299792458],["mach","马赫（标准海平面近似）",340.29],["mi/h","英里/时",.44704],["ft/s","英尺/秒",.3048],["kn","节",1852/3600]],
- time:[["yr","年（365天）",31536000],["wk","周",604800],["d","天",86400],["h","小时",3600],["min","分钟",60],["s","秒",1],["ms","毫秒",.001],["us","微秒",1e-6],["ns","纳秒",1e-9]]
+ time:[["yr","年（365天）",31536000],["wk","周",604800],["d","天",86400],["h","小时",3600],["min","分钟",60],["s","秒",1],["ms","毫秒",.001],["us","微秒",1e-6],["ns","纳秒",1e-9]],
+ storage:[["B","字节",1],["bit","比特",1/8],["kB","千字节（十进制）",1e3],["MB","兆字节（十进制）",1e6],["GB","吉字节（十进制）",1e9],["TB","太字节（十进制）",1e12],["KiB","千字节（二进制）",1024],["MiB","兆字节（二进制）",1024**2],["GiB","吉字节（二进制）",1024**3],["TiB","太字节（二进制）",1024**4]]
 };
 const unitChoices=kind=>units[kind].map(([id,name])=>[id,name]);
-const unitCategories=[["length","长度"],["area","面积"],["volume","体积"],["mass","重量"],["temperature","温度"],["speed","速度"],["time","时间"]];
+const unitCategories=[["length","长度"],["area","面积"],["volume","体积"],["mass","重量"],["temperature","温度"],["speed","速度"],["time","时间"],["storage","存储"]];
 const unitSymbols={m2:"m²",km2:"km²",dm2:"dm²",cm2:"cm²",mm2:"mm²",ft2:"ft²",m3:"m³",dm3:"dm³",cm3:"cm³",mm3:"mm³",um:"μm",ug:"μg",us:"μs"};
 function unitSymbol(kind,id){return kind==="temperature"?({c:"°C",f:"°F",k:"K"}[id]):unitSymbols[id]||id;}
 function convertUnit(kind,value,from,to){
@@ -992,20 +993,62 @@ function convertUnit(kind,value,from,to){
     }
     return value*a[2]/b[2];
 }
+/* V0.15.0 — local-only life calculators. No network or startup data requests. */
+function strictDay(value){
+    if(!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value))throw Error("请选择有效日期（1000–9999年）");
+    const d=days(value);if(!Number.isFinite(d)||iso(d)!==value)throw Error("日期无效");return d;
+}
+function clampedMonth(value,offset){
+    const [y,m,d]=value.split("-").map(Number),index=y*12+m-1+offset,year=Math.floor(index/12),month=index-year*12;
+    if(year<1000||year>9999)throw Error("日期超出支持范围");
+    return iso(Date.UTC(year,month,Math.min(d,new Date(Date.UTC(year,month+1,0)).getUTCDate()))/86400000);
+}
+function preciseAge(birth,end){
+    const elapsed=strictDay(end)-strictDay(birth);if(elapsed<0)throw Error("出生日期不能晚于计算日期");
+    let months=(+end.slice(0,4)-+birth.slice(0,4))*12+ +end.slice(5,7)- +birth.slice(5,7);
+    if(clampedMonth(birth,months)>end)months--;
+    return {years:Math.floor(months/12),months:months%12,days:strictDay(end)-strictDay(clampedMonth(birth,months)),elapsed};
+}
+function weekdayRange(start,end){
+    const a=strictDay(start),b=strictDay(end);if(b<a)throw Error("结束日期不能早于开始日期");
+    const total=b-a+1;let weekdays=Math.floor(total/7)*5;
+    for(let i=0;i<total%7;i++){const w=new Date((a+i)*86400000).getUTCDay();if(w>=1&&w<=5)weekdays++;}
+    return {total,weekdays,weekends:total-weekdays};
+}
+function civilMinutes(day,time){
+    if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error("请输入有效时间");
+    return strictDay(day)*1440+ +time.slice(0,2)*60+ +time.slice(3,5);
+}
+function validAmount(...values){if(values.some(v=>!Number.isFinite(v)||v<0||v>1e12))throw Error("数值须为 0–1 万亿之间");}
+function cents(value){validAmount(value);const n=Math.round(value*100);if(Math.abs(value*100-n)>Math.max(1e-7,Math.abs(value*100)*Number.EPSILON))throw Error("金额最多保留两位小数");return n;}
+function splitPayment(total,people){
+    const amount=cents(total);if(!Number.isInteger(people)||people<1||people>100000)throw Error("人数须为 1–100000 的整数");
+    const base=Math.floor(amount/people),remainder=amount-base*people;
+    return {base,remainder,people};
+}
 const extraConfig={
  metric:{title:"同比 / 环比",hint:"绝对变化 = 本期 − 对比期；相对变化 = 绝对变化 ÷ 对比期。百分比指标的绝对变化使用 pp。",fields:[choice("对比方式",[["mom","环比"],["yoy","同比"],["normal","普通对比"]]),number("本期","%",""),number("上期","%",""),choice("指标类型",[["percent","百分比 %"],["number","普通数值"],["currency","金额 元"]])],calc:([mode,a,b,type])=>{const d=a-b,rel=b===0?null:d/b*100,abs=type==="percent"?signed(d,"pp"):type==="currency"?signed(d," 元"):((d>0?"+":"")+formatNumber(d));return [["绝对变化",abs],["相对变化",rel===null?"无法计算（对比期为 0）":signed(rel,"%")],["结果描述",modeNames[mode]+(d===0?"持平":d>0?"提升 ":"下降 ")+(d===0?"":abs.replace(/^[+-]/,""))+(rel===null?"；对比期为 0":"，相对变化 "+signed(rel,"%"))]];}},
+ workdays:{title:"工作日计算",hint:"含开始日和结束日；周一至周五计为工作日，不包含中国法定节假日及调休规则。",fields:[date("开始日期"),date("结束日期")],calc:([a,b])=>{const r=weekdayRange(a,b);return [["工作日",r.weekdays+" 天"],["周末",r.weekends+" 天"],["总天数（含首尾）",r.total+" 天"]];}},
+ timediff:{title:"时间间隔",hint:"按同一时区的钟表时间相减；支持跨日，不计夏令时变化。",fields:[date("开始日期"),{label:"开始时间",type:"time",value:"09:00"},date("结束日期"),{label:"结束时间",type:"time",value:"18:00"}],calc:([a,t,b,u])=>{const n=civilMinutes(b,u)-civilMinutes(a,t);if(n<0)throw Error("结束时间不能早于开始时间");return [["时间间隔",Math.floor(n/1440)+" 天 "+Math.floor(n%1440/60)+" 小时 "+n%60+" 分"],["总小时",formatNumber(n/60)+" 小时"],["总分钟",formatNumber(n)+" 分钟"]];}},
+ splitbill:{title:"AA 分账",hint:"按分均摊，不能整除时由部分人多付 0.01 元，确保合计等于账单。",fields:[number("账单总额","元"),number("分摊人数","人","2")],calc:([total,p])=>{const r=splitPayment(total,p);return [["每人约付",money(total/p)],...(r.remainder?[["多付 1 分的人",r.remainder+" 人 × "+money((r.base+1)/100)],["其余人",p-r.remainder+" 人 × "+money(r.base/100)]]:[["每人实付",money(r.base/100)]]),["账单合计",money(total)]];}},
+ fuel:{title:"油耗 / 油费",hint:"以行驶里程和实际加油量计算平均油耗；油价为手动输入。",fields:[number("行驶里程","km"),number("消耗油量","L"),number("油价","元/L")],calc:([km,l,p])=>{validAmount(km,l,p);if(km<=0)throw Error("行驶里程须大于 0");return [["百公里油耗",formatNumber(l/km*100)+" L/100km"],["总油费",money(l*p)],["每公里油费",money(l*p/km)]];}},
+ electric:{title:"用电量 / 电费",hint:"假设设备恒定功率；电费按单一电价估算，不含阶梯与峰谷电价。",fields:[number("设备功率","W"),number("每日使用","小时","1"),number("使用天数","天","30"),number("电价","元/度")],calc:([w,h,d,p])=>{validAmount(w,h,d,p);if(h>24)throw Error("每日使用时间不能超过24小时");const k=w*h*d/1000;return [["总电费",money(k*p)],["总用电量",formatNumber(k)+" 度"],["日均用电",formatNumber(w*h/1000)+" 度"]];}},
+ unitprice:{title:"商品单位价对比",hint:"两件商品使用相同数量单位（例如都用克、毫升或件），单位价格越低越划算。",fields:[number("商品 A 总价","元"),number("商品 A 数量"),number("商品 B 总价","元"),number("商品 B 数量")],calc:([a,qa,b,qb])=>{validAmount(a,qa,b,qb);if(qa<=0||qb<=0)throw Error("商品数量须大于 0");const x=a/qa,y=b/qb,d=Math.abs(x-y),same=Math.abs(x-y)<=Number.EPSILON*Math.max(1e-12,x,y)*4;return [["更划算",same?"两者相同":x<y?"商品 A":"商品 B"],["A 单位价",formatNumber(x)+" 元"],["B 单位价",formatNumber(y)+" 元"],["单位价差",formatNumber(d)+" 元"],["相对便宜",same?"0%":pct(d/Math.max(x,y)*100)]];}},
+ shopping:{title:"满减 / 叠加折扣",hint:"先算商品折扣，再判断满减门槛，最后扣现金券；不模拟平台特殊优惠规则。",fields:[number("商品总原价","元"),number("商品折扣","%","100"),number("满减门槛","元","0"),number("满减金额","元","0"),number("额外优惠券","元","0")],calc:([p,d,threshold,off,coupon])=>{validAmount(p,d,threshold,off,coupon);if(d>100)throw Error("折扣应为 0–100%");const original=cents(p),discounted=Math.round(original*d/100),reduction=discounted>=cents(threshold)?Math.min(discounted,cents(off)):0,paid=Math.max(0,discounted-reduction-cents(coupon));return [["最终实付",money(paid/100)],["优惠合计",money((original-paid)/100)],["满减优惠",money(reduction/100)],["实际折扣",original?pct(paid/original*100):"—"]];}},
+ deposit:{title:"存款利息",hint:"固定年利率；单利按年数比例，复利假设每整年结息、尾期按单利。不含税费、提前支取。",fields:[number("本金","元"),number("年利率","%"),number("存期","月","12"),choice("计息方式",[["simple","单利"],["compound","按年复利"]])],calc:([p,r,n,mode])=>{validAmount(p,r,n);if(!Number.isInteger(n)||n<1||n>1200||r>100)throw Error("期限须为1–1200个月，年利率0–100%");const rate=r/100,y=Math.floor(n/12),t=n%12/12,interest=mode==="compound"?p*(Math.expm1(y*Math.log1p(rate))+(1+rate)**y*rate*t):p*rate*n/12;if(!Number.isFinite(interest)||interest>1e18)throw Error("结果超出计算范围");return [["预计利息",money(interest)],["本息合计",money(p+interest)]];}},
+ exchange:{title:"汇率换算",hint:"离线计算：自行输入 1 单位原币可兑换的目标币数量。不是实时市场汇率，不含手续费。",fields:[choice("原币",[["CNY","人民币 CNY"],["USD","美元 USD"],["EUR","欧元 EUR"],["HKD","港币 HKD"],["JPY","日元 JPY"],["GBP","英镑 GBP"],["THB","泰铢 THB"]]),choice("目标币",[["USD","美元 USD"],["CNY","人民币 CNY"],["EUR","欧元 EUR"],["HKD","港币 HKD"],["JPY","日元 JPY"],["GBP","英镑 GBP"],["THB","泰铢 THB"]]),number("原币金额"),number("手动输入汇率")],calc:([from,to,a,r])=>{validAmount(a,r);if(r<=0)throw Error("汇率须大于 0");if(from===to&&r!==1)throw Error("同一币种汇率应为1");return [["换算金额",formatNumber(a*r)+" "+to],["反向汇率",formatNumber(1/r)],["使用汇率","1 "+from+" = "+formatNumber(r)+" "+to]];}},
  gap:{title:"完成率 / 缺口率",hint:"缺口率 =（目标 − 实际）÷ 目标",fields:[number("实际值"),number("目标值")],calc:([a,b])=>{if(b<=0)throw Error("目标值必须大于 0");return [["差值",formatNumber(a-b)],["完成率",pct(a/b*100)],[a>b?"超额值":"缺口值",formatNumber(Math.abs(a-b))],[a>b?"超额率":"缺口率",pct(Math.abs(a-b)/b*100)]];}},
  share:{title:"占比 / 转化率 / QC",hint:"A ÷ B，结果按百分比显示",fields:[number("A（部分 / Q）"),number("B（整体 / C）")],calc:([a,b])=>{if(b===0)throw Error("分母不能为 0");return [["比率",pct(a/b*100)],["倍数",formatNumber(a/b)]];}},
  dateadd:{title:"日期加减",hint:"按自然日计算，正数向后、负数向前",fields:[date("起始日期"),number("加减天数","天","0")],calc:([d,n])=>{if(!Number.isInteger(n))throw Error("请输入整数天数");const x=days(d)+n;return [["结果日期",iso(x)],["星期",new Date(x*86400000).toLocaleDateString("zh-CN",{weekday:"long",timeZone:"UTC"})]];}},
  datediff:{title:"日期间隔 / 距今",hint:"默认结束日为今天；不含起始日，按自然日相减",fields:[date("起始日期"),date("结束日期")],calc:([a,b])=>{const d=days(b)-days(a);return [["日期差",d+" 天"],[d<0?"距离起始日还有":"相隔",Math.abs(d)+" 天"],["包含首尾两日",Math.abs(d)+1+" 天"]];}},
  year:{title:"年度进度",hint:"按完整自然日计算进度，不含所选日期当天",fields:[date("日期")],calc:([d])=>{const y=Number(d.slice(0,4)),start=days(y+"-01-01"),end=days((y+1)+"-01-01"),n=days(d)-start,len=end-start;return [["今年第几天",(n+1)+" / "+len],["已完整过去",n+" 天"],["今年剩余（不含当天）",(len-n-1)+" 天"],["年度进度",pct(n/len*100)]];}},
- age:{title:"年龄 / 生日",hint:"按公历周岁计算；2 月 29 日生日在非闰年按 2 月 28 日计算倒计时。",fields:[date("出生日期",""),date("计算日期")],calc:([birth,now])=>{if(days(birth)>days(now))throw Error("出生日期不能晚于计算日期");const y=+now.slice(0,4),by=+birth.slice(0,4),m=+birth.slice(5,7),d=+birth.slice(8,10);const birthday=year=>iso(Date.UTC(year,m-1,Math.min(d,new Date(Date.UTC(year,m,0)).getUTCDate()))/86400000);let next=birthday(y),age=y-by-(now<next?1:0);if(next<now)next=birthday(y+1);return [["周岁",age+" 岁"],["出生至今",days(now)-days(birth)+" 天"],["下次生日",next],["生日倒计时",days(next)-days(now)+" 天"]];}},
+ age:{title:"年龄 / 生日",hint:"按公历周岁计算；2 月 29 日生日在非闰年按 2 月 28 日计算倒计时。",fields:[date("出生日期",""),date("计算日期")],calc:([birth,now])=>{if(days(birth)>days(now))throw Error("出生日期不能晚于计算日期");const y=+now.slice(0,4),by=+birth.slice(0,4),m=+birth.slice(5,7),d=+birth.slice(8,10);const birthday=year=>iso(Date.UTC(year,m-1,Math.min(d,new Date(Date.UTC(year,m,0)).getUTCDate()))/86400000);let next=birthday(y),age=y-by-(now<next?1:0);if(next<now)next=birthday(y+1);return [["周岁",age+" 岁"],["精确年龄",(()=>{const a=preciseAge(birth,now);return a.years+" 岁 "+a.months+" 个月 "+a.days+" 天";})()],["出生至今",days(now)-days(birth)+" 天"],["下次生日",next],["生日倒计时",days(next)-days(now)+" 天"]];}},
  loan:{title:"贷款计算器",hint:"按月还款、固定年利率、无其他费用计算。有效年化 = (1 + 月利率)¹² − 1。",fields:[number("贷款金额","元"),number("贷款期限","月"),number("年利率","%"),choice("还款方式",[["annuity","等额本息"],["principal","等额本金"]])],calc:([p,n,a,m])=>{const r=loanValues(p,n,a,m);return [["总利息",money(r.interest)],["总计还款",money(r.total)],[m==="principal"?"首月应还":"每月应还",money(r.first)],...(m==="principal"?[["末月应还",money(r.last)]]:[]),["有效年化",pct(r.ear)]];}},
  reverse:{title:"反推贷款利率",hint:"等额本息、固定月供、无额外费用；实际到账本金用于反推现金流利率。",fields:[number("实际到账本金","元"),number("贷款期限","月"),number("每月还款","元")],calc:([p,n,m])=>{if(!(p>0&&m>0&&Number.isInteger(n)&&n>0&&n<=1200))throw Error("请检查本金、月供和期限");if(m*n<p-1e-7)throw Error("总还款小于本金，无法反推非负利率");let lo=0,hi=1;const payment=r=>r===0?p/n:p*r/(-Math.expm1(-n*Math.log1p(r)));while(payment(hi)<m&&hi<1e6)hi*=2;if(payment(hi)<m)throw Error("利率超出计算范围");for(let i=0;i<100;i++){const mid=(lo+hi)/2;if(payment(mid)>m)hi=mid;else lo=mid;}const r=(lo+hi)/2;return [["月利率",pct(r*100)],["名义年利率",pct(r*1200)],["有效年化",pct(Math.expm1(12*Math.log1p(r))*100)],["总利息",money(m*n-p)],["总计还款",money(m*n)]];}},
  discount:{title:"折扣计算器",hint:"输入原价与折扣百分比，例如 80% 即 8 折。",fields:[number("原价","元"),number("折扣","%","80")],calc:([p,d])=>{if(p<0||d<0||d>100)throw Error("原价不能为负，折扣应在 0–100%");return [["折后价",money(p*d/100)],["优惠金额",money(p*(1-d/100))],["折数",formatNumber(d/10)+" 折"]];}},
  discountReverse:{title:"反推折扣",hint:"折扣 = 支付价 ÷ 原价；优惠率 = 1 − 折扣。",fields:[number("支付价","元"),number("原价","元")],calc:([paid,original])=>{if(original<=0||paid<0||paid>original)throw Error("原价须大于 0，支付价须在 0 至原价之间");const r=paid/original;return [["折数",formatNumber(r*10)+" 折"],["折扣比例",pct(r*100)],["优惠率",pct((1-r)*100)],["优惠金额",money(original-paid)]];}},
  countdown:{title:"倒计时 / 纪念日",hint:"按设备当地时间；周末指周六零点，下班默认工作日 18:00（不考虑调休）；节假日使用中国大陆 2027 年官方假期起始日。生日与纪念日按公历每年重复。",fields:[choice("事件类型",[["weekend","周末"],["offwork","下班"],["holiday","下个节假日"],["birthday","生日"],["anniversary","纪念日"],["custom","自定义"]]),{label:"名称（选填）",type:"text",value:"",optional:true},date("日期"),{label:"时间",type:"time",value:"18:00"},choice("选择节假日",[["nearest","最近的节假日"],...holidayStarts.map(([d,n])=>[d,n+" · "+d])])],calc:values=>countdownRows(values)},
- life:{title:"人生旅程",hint:"参考年龄可自行调整，仅是时间进度假设，不代表预期寿命。按公历自然日计算。",fields:[date("出生日期",""),number("参考年龄","岁","80"),{label:"名称",type:"text",value:"",optional:true}],calc:([birth,target])=>{const r=lifeData(birth,target);return [["当前年龄",r.age+" 周岁"],["已经历",r.elapsed+" 天"],["参考目标日期",r.target],["人生进度",pct(r.ratio*100)],["距离参考目标",r.remaining+" 天"],["下次生日",r.nextBirthday],["生日倒计时",r.birthdayDays+" 天"]];}},
+ life:{title:"人生旅程",hint:"参考年龄可自行调整，仅是时间进度假设，不代表预期寿命。按公历自然日计算。",fields:[date("出生日期",""),number("参考年龄","岁","80"),{label:"名称",type:"text",value:"",optional:true}],calc:([birth,target])=>{const r=lifeData(birth,target);return [["当前年龄",r.age+" 周岁"],["已经历",r.elapsed+" 天"],["精确年龄",(()=>{const a=preciseAge(birth,todayISO());return a.years+" 岁 "+a.months+" 个月 "+a.days+" 天";})()],["人生周数",Math.floor(r.elapsed/7)+" 周 "+r.elapsed%7+" 天"],["参考目标日期",r.target],["人生进度",pct(r.ratio*100)],["距离参考目标",r.remaining+" 天"],["下次生日",r.nextBirthday],["生日倒计时",r.birthdayDays+" 天"]];}},
  rmb:{title:"人民币大写",hint:"支持非负人民币金额，最多12位整数、2位小数。",fields:[{label:"金额",type:"number",unit:"元",value:"",raw:true}],calc:([raw])=>[["人民币大写",rmbUpper(raw)]]},
  unit:{title:"单位换算",hint:"点击任意单位输入数值，其他单位实时联动。",fields:[],calc:([kind,v,a,b])=>[["换算结果",formatNumber(convertUnit(kind,v,a,b))+" "+unitSymbol(kind,b)]]},
  custom:{title:"自定义公式",hint:"使用变量 A、B 和 + − × ÷ ^ ( )。例如 (B-A)/B*100；单位仅用于显示。",fields:[{label:"公式",type:"text",value:"(B-A)/B*100"},number("A"),number("B"),choice("结果单位",[["%","%"],["pp","pp"],["","无单位"],["元","元"]])],calc:([formula,a,b,u])=>{if(!/^[AB0-9.\s+\-−×÷*/^()]+$/i.test(formula)||formula.length>180)throw Error("公式仅支持 A、B、数字及基本运算");const exp=formula.toUpperCase().replace(/A/g,"("+a+")").replace(/B/g,"("+b+")");const result=evaluateExpression(exp);if(result===null||!Number.isFinite(result))throw Error("公式无效");return [["计算结果",formatNumber(result)+u]];}}
@@ -1342,7 +1385,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.14.3 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.15.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1766,14 +1809,15 @@ extraDialog.addEventListener("close",()=>{if(!extraDialog.open)resetLibraryLayou
 const historySearch=document.getElementById("historySearch"),historyCategory=document.getElementById("historyCategory"),historyFavoriteFilter=document.getElementById("historyFavoriteFilter"),historyManageStatus=document.getElementById("historyManageStatus");
 let managedHistory=[],historySelecting=false,historyFavoritesOnly=false,historySelected=new Set(),pendingHistoryDelete=null,historyNoteId=null;
 const historyNoteDialog=document.getElementById("historyNoteDialog"),historyNoteText=document.getElementById("historyNoteText");
-const historyCategoryNames={basic:"基础 / 科学",metric:"指标计算",date:"日期时间",finance:"金融消费",convert:"单位换算",formula:"公式库",other:"其他"};
+const historyCategoryNames={basic:"基础 / 科学",metric:"指标计算",date:"日期时间",finance:"金融消费",daily:"日常生活",convert:"单位换算",formula:"公式库",other:"其他"};
 function classifyHistory(item){
     if(item.type==="basic")return "basic";if(item.type==="metric")return "metric";
     const k=item.metadata?.key;
     if(["metric","gap","share"].includes(k))return "metric";
-    if(["dateadd","datediff","year","age","countdown","life"].includes(k))return "date";
-    if(["loan","reverse","discount","discountReverse"].includes(k))return "finance";
-    if(["unit","rmb"].includes(k))return "convert";
+    if(["dateadd","datediff","year","age","countdown","life","workdays","timediff"].includes(k))return "date";
+    if(["loan","reverse","discount","discountReverse","deposit","shopping","unitprice"].includes(k))return "finance";
+    if(["splitbill","fuel","electric"].includes(k))return "daily";
+    if(["unit","rmb","exchange"].includes(k))return "convert";
     if(["custom","formulaLibrary"].includes(k))return "formula";return "other";
 }
 function filterManagedHistory(items=managedHistory,query=historySearch.value,category=historyCategory.value,favorite=historyFavoritesOnly){
@@ -1871,7 +1915,7 @@ document.getElementById("exportHistoryCsv").onclick=()=>{
 const BACKUP_KEYS=["calclab-decimals","calclab-history-size","calclab-grouping","calclab-angle-mode","calclab-memory","calclab-last-answer","calclab-countdowns","calclab-life-profiles","calclab-life-selected","calclab-life-profile","calclab-tool-prefs","calclab-formula-library"];
 const BACKUP_MAX=8*1024*1024;
 function backupSettings(){return Object.fromEntries(BACKUP_KEYS.map(k=>[k,localStorage.getItem(k)]));}
-async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.14.3",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
+async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.15.0",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
 function safeBackupTree(x,depth=0){
     if(depth>24)throw Error("备份嵌套层级过深");
     if(x===null||typeof x==="boolean")return;
@@ -1994,3 +2038,4 @@ document.addEventListener("pointerdown",()=>{historyHoldSuppressUntil=0;},true);
 document.getElementById("closeHistoryDetail").onclick=()=>historyDetailDialog.close();
 document.getElementById("reuseHistoryDetail").onclick=()=>{const item=historyDetailItem;historyDetailDialog.close();if(item)restoreHistory(item);};
 historyDialog.addEventListener("close",()=>{hideHistoryHover();stopHistoryHold();if(historyDetailDialog.open)historyDetailDialog.close();});
+

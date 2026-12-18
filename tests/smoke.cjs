@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { chromium, webkit } = require("playwright");
 const url = "http://127.0.0.1:8080/calclab/";
 async function test(engine, name) {
-  const browser = await engine.launch();
+  const browser = await engine.launch(name==="chromium"&&process.env.CALCLAB_CHROMIUM?{executablePath:process.env.CALCLAB_CHROMIUM,args:["--no-sandbox"]}:{});
   try {
     for (const [width,height] of [[375,667],[390,844],[430,932],[1280,720],[1440,900]]) {
       const mobile = width < 768;
@@ -70,7 +70,7 @@ async function test(engine, name) {
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       assert.equal(await page.locator(".settings-version").count(),0);
-      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0.14.3/);
+      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0.15.0/);
       assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
       assert.equal(await page.locator("#displayPreferences").evaluate(e=>e.open),false);
       await page.locator("#displayPreferences summary").click();
@@ -270,7 +270,7 @@ async function test(engine, name) {
       assert.equal(await page.locator("#extraClose").count(),0,"old back button remains");
       await functionButton.click();await page.locator('[data-menu-extra="unit"]').click();
       assert.ok(await page.locator("#unitTabs").isVisible());
-      assert.equal(await page.locator('[data-unit-kind]').count(),7);
+      assert.equal(await page.locator('[data-unit-kind]').count(),8);
       assert.equal(await page.locator('[data-unit="m"]').innerText(),"1,000");
       assert.ok(!(await page.locator("#toolKeyboard").isVisible()),"converter should open without keyboard");
       await page.locator('[data-unit="km"]').click();
@@ -492,7 +492,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0.14.3/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0.15.0/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());
@@ -590,10 +590,63 @@ async function test(engine, name) {
         await page.locator('[data-insert="7"]').click();
         assert.equal(await page.locator("#liveResult").innerText(),"7");
       }
+      // V0.15.0 — boundary cases and real tool/history interaction.
+      const newChecks=await page.evaluate(()=>{
+        const n=extraConfig, invalid=(key,args)=>{try{n[key].calc(args);return false;}catch{return true;}};
+        return {
+          weekdays:weekdayRange("2026-12-14","2026-12-20"),
+          single:weekdayRange("2026-12-19","2026-12-19"),
+          leap:preciseAge("2000-02-29","2025-02-28"),
+          month:preciseAge("2025-01-31","2025-03-02"),
+          time:n.timediff.calc(["2026-12-17","23:30","2026-12-18","01:15"])[0][1],
+          aa:splitPayment(100,3), equal:splitPayment(0,1),
+          fuel:n.fuel.calc([500,35,8])[0][1],
+          electric:n.electric.calc([1000,2,30,0.5])[0][1],
+          compare:n.unitprice.calc([12,500,20,1000])[0][1],
+          shopping:n.shopping.calc([200,90,150,20,10])[0][1],
+          threshold:n.shopping.calc([100,80,100,20,0])[0][1],
+          deposit:n.deposit.calc([10000,2,24,"compound"])[0][1],
+          exchange:n.exchange.calc(["USD","CNY",100,7])[0][1],
+          capacities:[convertUnit("storage",1,"GiB","MiB"),convertUnit("storage",1,"GB","MB"),convertUnit("storage",8,"bit","B")],
+          rejects:[invalid("workdays",["2026-02-30","2026-03-01"]),invalid("workdays",["2026-12-20","2026-12-14"]),invalid("timediff",["2026-12-17","23:30","2026-12-17","01:15"]),invalid("splitbill",[100,0]),invalid("splitbill",[1.001,2]),invalid("fuel",[0,35,8]),invalid("electric",[1000,25,1,1]),invalid("unitprice",[12,0,20,1000]),invalid("shopping",[100,101,0,0,0]),invalid("deposit",[1000,2,-1,"simple"]),invalid("exchange",["USD","USD",1,2])]
+        };
+      });
+      assert.deepEqual(newChecks.weekdays,{total:7,weekdays:5,weekends:2});
+      assert.deepEqual(newChecks.single,{total:1,weekdays:0,weekends:1});
+      assert.deepEqual(newChecks.leap,{years:25,months:0,days:0,elapsed:9131});
+      assert.equal(newChecks.month.months,1);assert.equal(newChecks.month.days,2);
+      assert.equal(newChecks.time,"0 天 1 小时 45 分");
+      assert.deepEqual(newChecks.aa,{base:3333,remainder:1,people:3});
+      assert.deepEqual(newChecks.equal,{base:0,remainder:0,people:1});
+      assert.match(newChecks.fuel,/^7 L/);assert.match(newChecks.electric,/30\.00 元/);
+      assert.equal(newChecks.compare,"商品 B");assert.match(newChecks.shopping,/150\.00 元/);assert.match(newChecks.threshold,/80\.00 元/);
+      assert.match(newChecks.deposit,/404\.00 元/);assert.equal(newChecks.exchange,"700 CNY");
+      assert.deepEqual(newChecks.capacities,[1024,1000,1]);assert.ok(newChecks.rejects.every(Boolean));
+      if(width===390||width===1280){
+        const previous=await page.evaluate(()=>readToolPrefs());
+        await functionButton.click();await page.locator('[data-menu-extra="splitbill"]').click();
+        assert.equal(await page.locator("#extraTitle").innerText(),"AA 分账");
+        assert.ok(!(await page.locator("#toolKeyboard").isVisible()));
+        await page.locator('#extraFields [data-field="0"]').click();
+        for(const k of ["1","0","0"])await page.locator('[data-tool-key="'+k+'"]').click();
+        await page.locator('[data-tool-key="完成"]').click();
+        await page.locator('#extraFields [data-field="1"]').click();
+        await page.locator('[data-tool-key="3"]').click();
+        await page.locator('[data-tool-key="完成"]').click();
+        assert.match(await page.locator("#extraResult").innerText(),/33\.34 元/);
+        await page.locator("#extraMore").click();await page.locator("#extraSave").click();
+        await page.waitForFunction(()=>document.getElementById("extraStatus").textContent==="已保存");
+        const saved=await page.evaluate(async()=>{const h=(await getHistory()).find(x=>x.metadata?.key==="splitbill");return {category:classifyHistory(h),values:h.metadata.values,found:readToolPrefs().recent.includes("splitbill")};});
+        assert.deepEqual(saved,{category:"daily",values:[100,3],found:true});
+        await page.locator(".sheet-handle").click();
+        assert.ok(!(await page.evaluate(()=>anyOverlayOpen())));
+        await page.evaluate(()=>localWrite(TOOL_PREFS_KEY,previous));
+      }
       assert.deepEqual(errors,[]);
       console.log(name,width,height,"passed");
       await context.close();
     }
   } finally { await browser.close(); }
 }
-(async()=>{ await test(chromium,"chromium"); await test(webkit,"webkit"); })().catch(e=>{console.error(e);process.exit(1);});
+(async()=>{ if(process.env.CALCLAB_ENGINE!=="webkit")await test(chromium,"chromium"); if(process.env.CALCLAB_ENGINE!=="chromium")await test(webkit,"webkit"); })().catch(e=>{console.error(e);process.exit(1);});
+
