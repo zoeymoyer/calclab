@@ -872,3 +872,21 @@ dialog[data-overlay][open]{display:block;}
 #historyDialog .history-row-actions{gap:4px;justify-content:flex-end;height:calc(26px * var(--history-scale,1));min-height:26px;}
 #historyDialog .history-row-actions .library-icon{height:30px;min-width:32px;}
 #historyDialog .history-row-actions .history-has-note{color:#ffb544;}
+
+/* V0.14.3: sticky group headers cover the entire scrollport top, with no exposed padding strip. */
+.recent-list{padding-top:0;isolation:isolate;}
+.recent-stack,.recent-day{margin-top:0;padding-top:0;}
+.recent-group-label{top:0;z-index:2;background:#000;box-shadow:0 -1px 0 1px #000;}
+/* All dates use identical typography; preserve the V0.14.2 sizes and accent. */
+.recent-group-label{font-size:calc(15px * var(--history-scale,1));}
+@media(max-width:767px){.recent-group-label{font-size:calc(16px * var(--history-scale,1));}}
+#settingsMenu .display-preferences{border-bottom:1px solid #ffffff18;margin:0 0 4px;}
+#settingsMenu .display-preferences summary{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:6px 5px;list-style:none;cursor:pointer;font-size:15px;color:#f5f5f7;border-radius:9px;}
+#settingsMenu .display-preferences summary::-webkit-details-marker{display:none;}
+#settingsMenu .display-preferences summary:active{background:#ffffff16;}
+#settingsMenu .display-preferences .settings-row-label{flex:1;min-width:0;}
+#settingsMenu .display-chevron{width:15px;height:15px;flex:none;color:#a5a5aa;transition:transform .18s ease;}
+#settingsMenu .display-preferences[open] .display-chevron{transform:rotate(90deg);}
+#settingsMenu .display-preferences .pref-group{border:0;padding:3px 5px 10px;}
+#settingsMenu #checkUpdateBtn small{font-size:14px;color:#f5f5f7;font-weight:500;text-align:right;}
+@media(prefers-reduced-motion:reduce){#settingsMenu .display-chevron{transition:none;}}
