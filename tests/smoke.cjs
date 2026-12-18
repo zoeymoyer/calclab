@@ -770,12 +770,12 @@ async function test(engine, name) {
         assert.equal(await page.locator(".schedule-table tbody tr").count(),12);
         await page.locator(".schedule-pager button").last().click();assert.equal(await page.locator(".schedule-table tbody tr").count(),8);
         await page.locator(".sheet-handle").click();
-        await page.route("https://api.frankfurter.dev/v2/rate/USD/CNY",r=>r.fulfill({headers:{"access-control-allow-origin":"*"},json:{base:"USD",quote:"CNY",rate:7,date:"2026-12-18"}}));
+        await page.evaluate(()=>{window.__testOriginalFetch=window.fetch;window.fetch=(url,options)=>String(url)==="https://api.frankfurter.dev/v2/rate/USD/CNY"?Promise.resolve(new Response(JSON.stringify({base:"USD",quote:"CNY",rate:7,date:"2026-12-18"}),{headers:{"Content-Type":"application/json"}})):window.__testOriginalFetch(url,options);});
         await page.evaluate(()=>openExtra("exchange",["USD","CNY",100,""]));
         await page.getByRole("button",{name:"获取最新参考价"}).click();await page.waitForFunction(()=>document.querySelector("#extraResult").textContent.includes("Frankfurter 参考价"));
         assert.match(await page.locator("#extraResult").innerText(),/700 CNY/);
         await page.locator(".sheet-handle").click();
-        await page.unroute("https://api.frankfurter.dev/v2/rate/USD/CNY");
+        await page.evaluate(()=>{window.fetch=window.__testOriginalFetch;delete window.__testOriginalFetch;});
         await page.evaluate(()=>openExtra("exchange",["USD","CNY",100,""]));
         await page.getByRole("button",{name:"使用缓存"}).click();assert.match(await page.locator("#extraResult").innerText(),/Frankfurter 缓存/);
         await page.locator(".sheet-handle").click();
