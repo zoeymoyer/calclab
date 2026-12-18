@@ -1274,6 +1274,58 @@ function lunarCalendarRows([mode,solar,year,month,day,leap]){
     return [[mode==="lunar"?"公历日期":"农历日期",mode==="lunar"?date:lunar],[mode==="lunar"?"农历日期":"公历日期",mode==="lunar"?lunar:date],["星期",weekday],["生肖（春节起）","鼠牛虎兔龙蛇马羊猴鸡狗猪"[((yearIndex%12)+12)%12]],["农历年干支",cycleName(yearIndex)+"年"],["日干支",cycleName(strictDay(date)-strictDay("2027-02-06")+52)+"日"]];
 }
 
+/* Investment calculations use user-entered assumptions, not live securities data. */
+const fxCurrencies=[["CNY","人民币"],["USD","美元"],["EUR","欧元"],["HKD","港币"],["MOP","澳门元"],["JPY","日元"],["KRW","韩元"],["THB","泰铢"],["SGD","新加坡元"],["MYR","马来西亚林吉特"],["IDR","印尼盾"],["TWD","新台币"],["VND","越南盾"],["AUD","澳元"],["GBP","英镑"],["CAD","加元"],["NZD","新西兰元"],["CHF","瑞士法郎"],["PHP","菲律宾比索"],["RUB","卢布"],["AED","阿联酋迪拉姆"]].map(([k,n])=>[k,n+" "+k]);
+function positionRows([mode,q,c,b,n,fee,target,lot]){
+    validAmount(q,c,b,n,fee,target,lot);if(q<=0||b<=0||c<=0)throw Error("原持仓数量及价格须大于0");
+    if(mode==="target"){if(target<=0||lot<=0)throw Error("目标成本及交易单位须大于0");if(c<=target)return [["所需补仓","0"],["当前成本",formatNumber(c)],["说明","当前成本已不高于目标"]];if(target<=b)throw Error("目标成本必须高于补仓价格");n=Math.ceil((q*(c-target)+fee)/(target-b)/lot)*lot;}
+    if(n<=0)throw Error("补仓数量须大于0");const total=q*c+n*b+fee,avg=total/(q+n);if(!Number.isFinite(total)||total>1e18)throw Error("结果超出计算范围");
+    return [[mode==="target"?"所需补仓数量":"补仓后平均成本",formatNumber(mode==="target"?n:avg)],...(mode==="target"?[["补仓后平均成本",formatNumber(avg)]]:[]),["补仓金额（含手续费）",money(n*b+fee)],["持仓总数量",formatNumber(q+n)],["持仓总成本",money(total)]];
+}
+function breakEvenRows([q,c,commission,min,other,fixed,price]){
+    validAmount(q,c,commission,min,other,fixed,price);const a=commission/100,b=other/100;if(q<=0||c<=0||a+b>=1)throw Error("持仓数量与成本须大于0，费率合计小于100%");
+    const gross=Math.max((q*c+fixed+min)/(1-b),(q*c+fixed)/(1-a-b)),sell=price*q,fee=Math.max(min,a*sell)+b*sell+fixed,profit=sell-fee-q*c;
+    return [["盈亏平衡卖出价",formatNumber(gross/q)],["盈亏平衡成交额",money(gross)],...(price>0?[["预计卖出费用",money(fee)],["预计净盈亏",money(profit)],["预计收益率",pct(profit/(q*c)*100)]]:[])];
+}
+function investmentRows([initial,final,cash,fee,days]){
+    validAmount(initial,final,cash,fee,days);if(initial<=0||days<=0)throw Error("投入本金及持有天数须大于0");const profit=final+cash-fee-initial,ratio=profit/initial,annual=ratio>=-1?Math.expm1(Math.log1p(ratio)*365/days):NaN;
+    return [["净收益率",pct(ratio*100)],["净收益",money(profit)],["期末净价值",money(final+cash-fee)],["几何年化",Number.isFinite(annual)?pct(annual*100):"不适用（净价值为负或超出范围）"]];
+}
+function gridData([lo,hi,n,mode,q,tick,commission,min,other]){
+    validAmount(lo,hi,n,q,tick,commission,min,other);if(lo<=0||hi<=lo||!Number.isInteger(n)||n<1||n>100||q<=0||tick<=0||commission+other>=100)throw Error("价格、交易单位或费率无效；网格数须为1–100");
+    const aligned=x=>Math.abs(x/tick-Math.round(x/tick))<1e-7;if(!aligned(lo)||!aligned(hi)||hi/tick>1e12)throw Error("上下限须符合最小报价单位");
+    const levels=Array.from({length:n+1},(_,i)=>Math.round((mode==="ratio"?lo*(hi/lo)**(i/n):lo+(hi-lo)*i/n)/tick)*tick),rows=[];
+    for(let i=0;i<n;i++){const buy=levels[i],sell=levels[i+1];if(sell<=buy)throw Error("报价精度不足，存在重复网格价格");const cost=buy*q+Math.max(min,buy*q*commission/100),net=sell*q-Math.max(min,sell*q*commission/100)-sell*q*other/100-cost;rows.push({buy,sell,cost,net});}return rows;
+}
+function gridRows(v){const rows=gridData(v),sum=k=>rows.reduce((s,r)=>s+r[k],0),cost=sum("cost"),net=sum("net");return [["全部网格各成交一次净收益",money(net)],["全部买单所需资金",money(cost)],["相对资金收益率",pct(net/cost*100)],["单格净收益范围",money(Math.min(...rows.map(r=>r.net)))+" 至 "+money(Math.max(...rows.map(r=>r.net)))],["有效网格数",rows.length+" 格"]];}
+function exchangeRows([from,to,a,r,date,source]){validAmount(a,r);if(r<=0)throw Error("汇率须大于 0");if(from===to&&r!==1)throw Error("同一币种汇率应为1");return [["换算金额",formatNumber(a*r)+" "+to],["反向汇率",formatNumber(1/r)],["使用汇率","1 "+from+" = "+formatNumber(r)+" "+to],["汇率来源",source&&date?source+" · "+date:"手动输入"]];}
+let fxQuote=null,fxRequest=0,fxBusy=false,fxNotice="";
+const FX_KEY="calclab-fx-cache";
+function fxCache(){try{const a=JSON.parse(localStorage.getItem(FX_KEY)||"[]");return Array.isArray(a)?a.filter(r=>r&&typeof r.base==="string"&&typeof r.quote==="string"&&Number.isFinite(r.rate)&&r.rate>0&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)):[];}catch{return [];}}
+function fxInputs(){return [...extraFields.querySelectorAll("[data-field]")];}
+function resetFx(values){fxRequest++;fxBusy=false;fxNotice="";fxQuote=values?.[4]&&values?.[5]?{base:values[0],quote:values[1],rate:+values[3],date:values[4],source:values[5]}:null;}
+function applyFx(quote,source){const [f,t,,r]=fxInputs();if(activeExtra!=="exchange"||f.value!==quote.base||t.value!==quote.quote)return;fxQuote={...quote,source};r.value=String(quote.rate);renderToolNumber(r);calcExtra();}
+async function fetchFx(){
+    const [f,t,,r]=fxInputs(),base=f.value,quote=t.value,oldRate=r.value,id=++fxRequest;fxBusy=true;fxNotice="";renderFxSupplement();const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);
+    try{let data=base===quote?{base,quote,date:todayISO(),rate:1}:null;if(!data){const response=await fetch("https://api.frankfurter.dev/v2/rate/"+encodeURIComponent(base)+"/"+encodeURIComponent(quote),{signal:controller.signal,credentials:"omit",cache:"no-store"});if(!response.ok)throw Error("汇率服务暂不可用");data=await response.json();}
+        if(data.base!==base||data.quote!==quote||!Number.isFinite(data.rate)||data.rate<=0||!/^\d{4}-\d{2}-\d{2}$/.test(data.date))throw Error("汇率响应无效");
+        const record={base,quote,rate:data.rate,date:data.date,fetchedAt:Date.now()};try{localStorage.setItem(FX_KEY,JSON.stringify([record,...fxCache().filter(x=>x.base!==base||x.quote!==quote)].slice(0,80)));}catch{}
+        if(id!==fxRequest||activeExtra!=="exchange"||!extraDialog.open)return;fxBusy=false;if(r.value===oldRate){fxNotice="已获取最新可用参考汇率";applyFx(record,base===quote?"同币种":"Frankfurter 参考价");}else{fxNotice="已缓存最新参考价；保留你手动编辑的汇率";renderFxSupplement();}
+    }catch{if(id===fxRequest&&activeExtra==="exchange"){fxBusy=false;fxNotice="无法获取参考汇率，请使用缓存或手动输入";renderFxSupplement();}}finally{clearTimeout(timer);}
+}
+function renderFxSupplement(){
+    toolSupplement.replaceChildren();const [f,t]=fxInputs();if(!f||!t)return;const cache=fxCache().find(x=>x.base===f.value&&x.quote===t.value),head=uiEl("div","detail-head"),section=uiEl("section","loan-detail"),latest=uiButton(fxBusy?"获取中…":"获取最新参考价","detail-action",fetchFx),cached=uiButton("使用缓存","detail-action",()=>{fxNotice="使用本地缓存";applyFx(cache,"Frankfurter 缓存");});latest.disabled=fxBusy;cached.disabled=!cache||fxBusy;head.append(latest,cached);section.append(head,uiEl("div","detail-note",fxNotice||"仅提交币种代码；参考价非实时成交价。"+(cache?" 本地缓存："+cache.date:"")));toolSupplement.append(section);
+}
+function renderAnalysisTable(title,headers,rows,note=""){
+    toolSupplement.replaceChildren();const section=uiEl("section","loan-detail"),head=uiEl("div","detail-head"),viewport=uiEl("div","schedule-viewport"),table=uiEl("table","schedule-table"),thead=uiEl("thead"),tr=uiEl("tr"),tbody=uiEl("tbody"),pager=uiEl("div","schedule-pager"),pos=uiEl("span","schedule-position");let page=0;
+    const csvCell=v=>'"'+String(v).replace(/^[=+@-](?![\d.])/,"'$&").replace(/"/g,'""')+'"';
+    head.append(uiEl("strong","",title),uiButton("导出 CSV","detail-action",()=>downloadLocalFile("CalcLab-"+title+"-"+todayISO()+".csv","\uFEFF"+[headers,...rows].map(r=>r.map(csvCell).join(",")).join("\r\n"),"text/csv;charset=utf-8")));section.append(head);if(note)section.append(uiEl("div","detail-note",note));
+    viewport.tabIndex=0;viewport.setAttribute("aria-label",title+"，可横向滚动");headers.forEach(h=>{const th=uiEl("th","",h);th.scope="col";tr.append(th);});thead.append(tr);table.append(thead,tbody);viewport.append(table);section.append(viewport,pager);
+    const prev=uiButton("‹ 上一页","detail-action",()=>{page--;draw();}),next=uiButton("下一页 ›","detail-action",()=>{page++;draw();});pager.append(prev,pos,next);
+    function draw(){tbody.replaceChildren();for(const r of rows.slice(page*12,page*12+12)){const row=uiEl("tr");r.forEach(v=>row.append(uiEl("td","",String(v))));tbody.append(row);}pos.textContent=(page+1)+" / "+Math.max(1,Math.ceil(rows.length/12));prev.disabled=page===0;next.disabled=(page+1)*12>=rows.length;}draw();toolSupplement.append(section);
+}
+function updatePositionFields(){const x=fxInputs();if(x.length!==8)return;const target=x[0].value==="target";x[4].closest(".sheet-row").hidden=target;x[6].closest(".sheet-row").hidden=!target;x[7].closest(".sheet-row").hidden=!target;}
+
 const extraConfig={
  metric:{title:"同比 / 环比",hint:"绝对变化 = 本期 − 对比期；相对变化 = 绝对变化 ÷ 对比期。百分比指标的绝对变化使用 pp。",fields:[choice("对比方式",[["mom","环比"],["yoy","同比"],["normal","普通对比"]]),number("本期","%",""),number("上期","%",""),choice("指标类型",[["percent","百分比 %"],["number","普通数值"],["currency","金额 元"]])],calc:([mode,a,b,type])=>{const d=a-b,rel=b===0?null:d/b*100,abs=type==="percent"?signed(d,"pp"):type==="currency"?signed(d," 元"):((d>0?"+":"")+formatNumber(d));return [["绝对变化",abs],["相对变化",rel===null?"无法计算（对比期为 0）":signed(rel,"%")],["结果描述",modeNames[mode]+(d===0?"持平":d>0?"提升 ":"下降 ")+(d===0?"":abs.replace(/^[+-]/,""))+(rel===null?"；对比期为 0":"，相对变化 "+signed(rel,"%"))]];}},
  workdays:{title:"工作日计算",hint:"含首尾。中国大陆 2026–2027 年官方放假及补班日已内置；其他年份请选择普通周一至周五。",fields:[date("开始日期"),date("结束日期"),choice("工作日口径",[["official","中国大陆官方调休"],["weekdays","周一至周五"]])],calc:([a,b,mode="official"])=>{if(mode==="weekdays"){const r=weekdayRange(a,b);return [["工作日",r.weekdays+" 天"],["周末",r.weekends+" 天"],["总天数（含首尾）",r.total+" 天"]];}const r=officialWorkdayRange(a,b);return [["工作日",r.work+" 天"],["休息日",r.holidays+r.weekends+" 天"],["官方假期（含周末）",r.holidays+" 天"],["普通周末",r.weekends+" 天"],["调休补班（已计入工作日）",r.makeup+" 天"],["总天数（含首尾）",r.total+" 天"]];}},
@@ -1285,7 +1337,11 @@ const extraConfig={
  unitprice:{title:"商品单位价对比",hint:"两件商品使用相同数量单位（例如都用克、毫升或件），单位价格越低越划算。",fields:[number("商品 A 总价","元"),number("商品 A 数量"),number("商品 B 总价","元"),number("商品 B 数量")],calc:([a,qa,b,qb])=>{validAmount(a,qa,b,qb);if(qa<=0||qb<=0)throw Error("商品数量须大于 0");const x=a/qa,y=b/qb,d=Math.abs(x-y),same=Math.abs(x-y)<=Number.EPSILON*Math.max(1e-12,x,y)*4;return [["更划算",same?"两者相同":x<y?"商品 A":"商品 B"],["A 单位价",formatNumber(x)+" 元"],["B 单位价",formatNumber(y)+" 元"],["单位价差",formatNumber(d)+" 元"],["相对便宜",same?"0%":pct(d/Math.max(x,y)*100)]];}},
  shopping:{title:"满减 / 叠加折扣",hint:"先算商品折扣，再判断满减门槛，最后扣现金券；不模拟平台特殊优惠规则。",fields:[number("商品总原价","元"),number("商品折扣","%","100"),number("满减门槛","元","0"),number("满减金额","元","0"),number("额外优惠券","元","0")],calc:([p,d,threshold,off,coupon])=>{validAmount(p,d,threshold,off,coupon);if(d>100)throw Error("折扣应为 0–100%");const original=cents(p),discounted=Math.round(original*d/100),reduction=discounted>=cents(threshold)?Math.min(discounted,cents(off)):0,paid=Math.max(0,discounted-reduction-cents(coupon));return [["最终实付",money(paid/100)],["优惠合计",money((original-paid)/100)],["满减优惠",money(reduction/100)],["实际折扣",original?pct(paid/original*100):"—"]];}},
  deposit:{title:"存款利息",hint:"固定年利率；单利按年数比例，复利假设每整年结息、尾期按单利。不含税费、提前支取。",fields:[number("本金","元"),number("年利率","%"),number("存期","月","12"),choice("计息方式",[["simple","单利"],["compound","按年复利"]])],calc:([p,r,n,mode])=>{validAmount(p,r,n);if(!Number.isInteger(n)||n<1||n>1200||r>100)throw Error("期限须为1–1200个月，年利率0–100%");const rate=r/100,y=Math.floor(n/12),t=n%12/12,interest=mode==="compound"?p*(Math.expm1(y*Math.log1p(rate))+(1+rate)**y*rate*t):p*rate*n/12;if(!Number.isFinite(interest)||interest>1e18)throw Error("结果超出计算范围");return [["预计利息",money(interest)],["本息合计",money(p+interest)]];}},
- exchange:{title:"汇率换算",hint:"离线计算：自行输入 1 单位原币可兑换的目标币数量。不是实时市场汇率，不含手续费。",fields:[choice("原币",[["CNY","人民币 CNY"],["USD","美元 USD"],["EUR","欧元 EUR"],["HKD","港币 HKD"],["JPY","日元 JPY"],["GBP","英镑 GBP"],["THB","泰铢 THB"]]),choice("目标币",[["USD","美元 USD"],["CNY","人民币 CNY"],["EUR","欧元 EUR"],["HKD","港币 HKD"],["JPY","日元 JPY"],["GBP","英镑 GBP"],["THB","泰铢 THB"]]),number("原币金额"),number("手动输入汇率")],calc:([from,to,a,r])=>{validAmount(a,r);if(r<=0)throw Error("汇率须大于 0");if(from===to&&r!==1)throw Error("同一币种汇率应为1");return [["换算金额",formatNumber(a*r)+" "+to],["反向汇率",formatNumber(1/r)],["使用汇率","1 "+from+" = "+formatNumber(r)+" "+to]];}},
+ exchange:{title:"汇率换算",hint:"手动输入或主动获取 Frankfurter 每日参考价，支持离线缓存；不含手续费，不是实时成交价。",fields:[choice("原币",fxCurrencies),choice("目标币",fxCurrencies,"USD"),number("原币金额"),number("汇率（目标币 / 原币）")],calc:exchangeRows},
+ position:{title:"持仓 / 补仓成本",hint:"原持仓成本应已包含此前交易费用。目标反推按交易单位向上取整，价格与费用均为手动假设。",fields:[choice("计算方式",[["add","补仓后成本"],["target","反推目标成本"]]),number("原持仓数量"),number("原平均成本","元"),number("补仓价格","元"),number("补仓数量"),number("补仓手续费","元","0"),number("目标平均成本","元"),number("最小交易数量","份","100")],calc:positionRows},
+ breakeven:{title:"盈亏平衡价",hint:"成本含买入费用；卖出费用按佣金与最低佣金取较大值，再加其他费率和固定费。实际成交需满足市场报价单位。",fields:[number("持仓数量"),number("平均成本","元"),number("卖出佣金率","%","0.025"),number("最低佣金","元","5"),number("其他卖出费率","%","0"),number("固定卖出费","元","0"),number("预计卖出价格（选填）","元","0")],calc:breakEvenRows},
+ grid:{title:"网格收益测算",hint:"等差或等比网格；假设每格由下档买入、上档卖出一次。不预测触发次数、滑点、成交或未来收益。",fields:[number("价格下限","元"),number("价格上限","元"),number("网格数量","格","10"),choice("网格方式",[["linear","等差"],["ratio","等比"]]),number("每格交易数量","份","100"),number("最小报价单位","元","0.001"),number("双边佣金率（每边）","%","0.025"),number("每边最低佣金","元","5"),number("其他卖出费率","%","0")],calc:gridRows},
+ investment:{title:"投资收益率",hint:"假设只有初始投入及期末价值，期间分红按期末现金计；费用不重复计入。存在中途申赎请使用 IRR；年化按365天。",fields:[number("初始投入","元"),number("期末持仓/变现价值","元"),number("期间现金分红","元","0"),number("未计入的费用","元","0"),number("持有天数","天","365")],calc:investmentRows},
  gap:{title:"完成率 / 缺口率",hint:"缺口率 =（目标 − 实际）÷ 目标",fields:[number("实际值"),number("目标值")],calc:([a,b])=>{if(b<=0)throw Error("目标值必须大于 0");return [["差值",formatNumber(a-b)],["完成率",pct(a/b*100)],[a>b?"超额值":"缺口值",formatNumber(Math.abs(a-b))],[a>b?"超额率":"缺口率",pct(Math.abs(a-b)/b*100)]];}},
  share:{title:"占比 / 转化率 / QC",hint:"A ÷ B，结果按百分比显示",fields:[number("A（部分 / Q）"),number("B（整体 / C）")],calc:([a,b])=>{if(b===0)throw Error("分母不能为 0");return [["比率",pct(a/b*100)],["倍数",formatNumber(a/b)]];}},
  dateadd:{title:"日期加减",hint:"按自然日计算，正数向后、负数向前",fields:[date("起始日期"),number("加减天数","天","0")],calc:([d,n])=>{if(!Number.isInteger(n))throw Error("请输入整数天数");const x=days(d)+n;return [["结果日期",iso(x)],["星期",new Date(x*86400000).toLocaleDateString("zh-CN",{weekday:"long",timeZone:"UTC"})]];}},
@@ -1455,7 +1511,7 @@ function openExtra(key,values,profileId=null){
         lifeActiveId=profileId;
         if(profileId)settings.setItem(LIFE_SELECTED_KEY,profileId);
     }
-    if(key==="countdown")countdownActiveId=profileId;
+    if(key==="countdown")countdownActiveId=profileId;resetFx(key==="exchange"?values:null);
     if(key==="workdays"&&values?.length===2)values=[...values,"weekdays"];
     const cfg=extraConfig[key];if(!cfg)return;releaseNativeEditor(extraDialog);activeExtra=key;closeToolKeyboard();setSheetMore(false);document.getElementById("toolSupplement").hidden=true;document.getElementById("toolSupplement").replaceChildren();
     extraDialog.classList.toggle("unit-sheet",key==="unit");unitTabs.hidden=key!=="unit";
@@ -1480,6 +1536,7 @@ function openExtra(key,values,profileId=null){
         const onFieldChange=()=>{
             if(inp.value===lastInputValue)return;
             lastInputValue=inp.value;
+            if(key==="exchange"&&i<2){resetFx();const r=fxInputs()[3];r.value="";renderToolNumber(r);}if(key==="position")updatePositionFields();
             if(key==="metric")updateMetricFields();if(key==="countdown")updateCountdownFields();if(key==="lunar")updateLunarFields();if(key==="prepayment")updatePrepaymentFields();calcExtra();
         };
         inp.addEventListener("input",onFieldChange);
@@ -1489,7 +1546,7 @@ function openExtra(key,values,profileId=null){
         if(field.type==="number")row.addEventListener("click",e=>{if(!inp.contains(e.target))focusToolInput(inp);});
     });
     if(key==="life"){const nameRow=extraFields.querySelector('[data-field="2"]')?.closest(".sheet-row");if(nameRow)extraFields.prepend(nameRow);}
-    if(key==="metric")updateMetricFields();
+    if(key==="metric")updateMetricFields();if(key==="position")updatePositionFields();
     if(key==="countdown")updateCountdownFields();if(key==="lunar")updateLunarFields();if(key==="prepayment")updatePrepaymentFields();
     if(!extraDialog.open){extraDialog.showModal();focusPanel(extraDialog);}
     extraDialog.querySelector(".sheet-body").scrollTop=0;calcExtra();
@@ -1503,6 +1560,7 @@ function calcExtra(){
         if(inputs.some((x,i)=>!x.closest(".sheet-row").hidden&&cfg.fields[i].type!=="select"&&!cfg.fields[i].optional&&!x.value.trim()))throw Error("输入数值后实时显示结果");
         const values=inputs.map((x,i)=>cfg.fields[i].type==="number"&&!cfg.fields[i].raw?Number(x.value):x.value);
         if(values.some(x=>typeof x==="number"&&!Number.isFinite(x)))throw Error("数值无效");
+        if(activeExtra==="exchange"&&fxQuote){if(fxQuote.base===values[0]&&fxQuote.quote===values[1]&&fxQuote.rate===values[3])values.push(fxQuote.date,fxQuote.source);else fxQuote=null;}
         const rows=cfg.calc(values);rows.forEach(([k,v])=>{const row=document.createElement("div");row.className="sheet-row result-row";const label=document.createElement("span"),val=document.createElement("strong");label.textContent=k;val.textContent=v;row.append(label,val);extraResult.append(row);});renderToolSupplement(values);return {values,rows};
     }catch(e){const row=document.createElement("div");row.className="sheet-placeholder";row.textContent=e.message;extraResult.append(row);renderToolSupplement(null);return null;}
 }
@@ -1515,7 +1573,7 @@ function toolKey(k){
     else if(k==="+/-"){v=v.startsWith("-")?v.slice(1):"-"+v;replaceToolInput=false;}
     else if(/^(?:\d|00|\.)$/.test(k)){if(replaceToolInput){v="";replaceToolInput=false;}if(k==="."&&v.includes("."))return;if(k==="."&&(v===""||v==="-"))v+="0";if(v==="0"&&k!==".")v="";if(v.length+k.length>20)return;v+=k;if(/^0\d/.test(v))v=String(Number(v));}
     else return;
-    inp.value=v;renderToolNumber(inp);calcExtra();
+    inp.value=v;if(activeExtra==="exchange"&&inp.dataset.field==="3"){fxQuote=null;fxRequest++;fxBusy=false;fxNotice="";}renderToolNumber(inp);calcExtra();
 }
 toolKeyboard.querySelectorAll("[data-tool-key]").forEach(b=>b.addEventListener("click",()=>toolKey(b.dataset.toolKey)));
 extraDialog.addEventListener("keydown",e=>{if(!activeToolInput||e.ctrlKey||e.metaKey||e.altKey)return;const key=e.key==="Backspace"?"←":e.key==="Enter"?"完成":e.key==="-"?"+/-":e.key==="Delete"?"C":e.key;if(/^[0-9.]$/.test(key)||["←","完成","+/-","C"].includes(key)){e.preventDefault();toolKey(key);}});
@@ -1639,7 +1697,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.15.2 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.15.3 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1786,8 +1844,10 @@ function renderLifeVisuals(values){
     renderMilestones();milestones.append(list,uiEl("div","detail-note","日期按出生后完整自然日或公历周年计算，仅用于记录时间，不是医学发育标准。"));toolSupplement.append(grid,milestones);
 }
 function renderToolSupplement(values){
-    toolSupplement.hidden=!["countdown","life","loan","prepayment"].includes(activeExtra);
+    toolSupplement.hidden=!["countdown","life","loan","prepayment","exchange","grid"].includes(activeExtra);
     if(toolSupplement.hidden)return;
+    if(activeExtra==="exchange"){renderFxSupplement();return;}
+    if(activeExtra==="grid"){toolSupplement.replaceChildren();if(values)renderAnalysisTable("网格交易明细",["买入价","卖出价","买入资金","净收益","收益率"],gridData(values).map(r=>[formatNumber(r.buy),formatNumber(r.sell),money(r.cost),money(r.net),pct(r.net/r.cost*100)]));return;}
     if(activeExtra==="loan"||activeExtra==="prepayment"){renderLoanSchedule(values);return;}
     if(activeExtra==="life"){
         toolSupplement.replaceChildren();
@@ -2160,7 +2220,7 @@ function classifyHistory(item){
     const k=item.metadata?.key;
     if(["metric","gap","share"].includes(k))return "metric";
     if(["dateadd","datediff","year","age","countdown","life","workdays","timediff","lunar"].includes(k))return "date";
-    if(["loan","prepayment","reverse","irr","discount","discountReverse","deposit","shopping","unitprice"].includes(k))return "finance";
+    if(["loan","prepayment","reverse","irr","discount","discountReverse","deposit","shopping","unitprice","position","breakeven","grid","investment"].includes(k))return "finance";
     if(["splitbill","fuel","electric"].includes(k))return "daily";
     if(["unit","rmb","exchange"].includes(k))return "convert";
     if(["custom","formulaLibrary"].includes(k))return "formula";return "other";
@@ -2260,7 +2320,7 @@ document.getElementById("exportHistoryCsv").onclick=()=>{
 const BACKUP_KEYS=["calclab-decimals","calclab-history-size","calclab-grouping","calclab-angle-mode","calclab-memory","calclab-last-answer","calclab-countdowns","calclab-life-profiles","calclab-life-selected","calclab-life-profile","calclab-tool-prefs","calclab-formula-library"];
 const BACKUP_MAX=8*1024*1024;
 function backupSettings(){return Object.fromEntries(BACKUP_KEYS.map(k=>[k,localStorage.getItem(k)]));}
-async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.15.2",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
+async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.15.3",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
 function safeBackupTree(x,depth=0){
     if(depth>24)throw Error("备份嵌套层级过深");
     if(x===null||typeof x==="boolean")return;

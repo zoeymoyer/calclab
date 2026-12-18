@@ -70,7 +70,7 @@ async function test(engine, name) {
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       assert.equal(await page.locator(".settings-version").count(),0);
-      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.15\.2/);
+      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.15\.3/);
       assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
       assert.equal(await page.locator("#displayPreferences").evaluate(e=>e.open),false);
       await page.locator("#displayPreferences summary").click();
@@ -572,7 +572,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.15\.2/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.15\.3/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());
@@ -762,6 +762,23 @@ async function test(engine, name) {
         assert.equal(await input.inputValue(),"-10000\n11000");assert.match(await page.locator("#extraResult").innerText(),/10\.00%/);
         await page.locator(".sheet-handle").click();
         await page.evaluate(p=>localWrite(TOOL_PREFS_KEY,p),priorPrefs);
+      }
+      const invest=await page.evaluate(()=>{const close=(x,y)=>Math.abs(x-y)<1e-9;return {position:positionRows(["add",100,10,8,100,0,0,100])[0][1],target:positionRows(["target",100,10,8,0,0,9,100])[0][1],breakEven:breakEvenRows([100,10,0.025,5,0,0,0])[0][1],grid:close(gridData([1,2,2,"linear",100,0.001,0,0,0]).reduce((s,r)=>s+r.net,0),100),roi:investmentRows([100,110,5,2,365])[0][1],fx:exchangeRows(["USD","CNY",100,7,"2026-12-18","Frankfurter 参考价"])[3][1]};});
+      assert.deepEqual(invest,{position:"9",target:"100",breakEven:"10.05",grid:true,roi:"13.00%",fx:"Frankfurter 参考价 · 2026-12-18"});
+      if(width===390){
+        await page.evaluate(()=>openExtra("grid",[1,2,20,"linear",100,0.001,0,0,0]));
+        assert.equal(await page.locator(".schedule-table tbody tr").count(),12);
+        await page.locator(".schedule-pager button").last().click();assert.equal(await page.locator(".schedule-table tbody tr").count(),8);
+        await page.locator(".sheet-handle").click();
+        await page.route("https://api.frankfurter.dev/v2/rate/USD/CNY",r=>r.fulfill({headers:{"access-control-allow-origin":"*"},json:{base:"USD",quote:"CNY",rate:7,date:"2026-12-18"}}));
+        await page.evaluate(()=>openExtra("exchange",["USD","CNY",100,""]));
+        await page.getByRole("button",{name:"获取最新参考价"}).click();await page.waitForFunction(()=>document.querySelector("#extraResult").textContent.includes("Frankfurter 参考价"));
+        assert.match(await page.locator("#extraResult").innerText(),/700 CNY/);
+        await page.locator(".sheet-handle").click();
+        await page.unroute("https://api.frankfurter.dev/v2/rate/USD/CNY");
+        await page.evaluate(()=>openExtra("exchange",["USD","CNY",100,""]));
+        await page.getByRole("button",{name:"使用缓存"}).click();assert.match(await page.locator("#extraResult").innerText(),/Frankfurter 缓存/);
+        await page.locator(".sheet-handle").click();
       }
       assert.deepEqual(errors,[]);
       console.log(name,width,height,"passed");
