@@ -971,7 +971,7 @@ function repeatTarget(date,clock,repeat,now){
     return at;
 }
 function countdownTarget(values,now=new Date()){
-    const [kind,name,date,time,holidayChoice="nearest",repeat="once"]=values,today=todayFor(now),clock=time||"18:00";
+    const [kind,name,date,time,holidayChoice="nearest",repeat="once",lunarMonth="1",lunarDay="1",lunarLeap="no"]=values,today=todayFor(now),clock=time||"18:00";
     let target,label=String(name||"").trim();
     if(kind==="weekend"){
         target=localDateTime(today);if([0,6].includes(target.getDay())&&!workingDay(today))label=label||"周末";
@@ -982,6 +982,11 @@ function countdownTarget(values,now=new Date()){
     }
     else if(kind==="holiday"){const next=holidayChoice==="nearest"?holidayRanges.find(x=>x[1]>=today):holidayRanges.find(x=>x[0]===holidayChoice);if(!next)throw Error("暂无下一次已公布的假期，请选择指定假期或自定义日期");target=localDateTime(next[0]);label=label||next[2];}
     else if(kind==="birthday"||kind==="anniversary"){strictDay(date);let d=annualDate(date,now.getFullYear());if(d<today)d=annualDate(date,now.getFullYear()+1);target=localDateTime(d);label=label||(kind==="birthday"?"生日":"纪念日");}
+    else if(kind==="lunarBirthday"){
+        const month=Number(lunarMonth),day=Number(lunarDay);if(!Number.isInteger(month)||month<1||month>12||!Number.isInteger(day)||day<1||day>30)throw Error("请选择有效农历月日");
+        const year=solarToLunar(today).year,birthday=y=>{const months=lunarMonths(y),preferLeap=lunarLeap==="yes"&&months.some(m=>m.month===month&&m.leap),m=months.find(m=>m.month===month&&m.leap===preferLeap);return lunarToSolar(y,month,Math.min(day,m.length),preferLeap);};
+        let d=birthday(year);if(d<today)d=birthday(year+1);target=localDateTime(d);label=label||"农历生日";
+    }
     else if(kind==="custom"){civilMinutes(date,clock);if(!Object.hasOwn(repeatNames,repeat))throw Error("无效的重复周期");target=repeatTarget(date,clock,repeat,now);label=label||"自定义事件";}
     else throw Error("无效的事件类型");
     if(!Number.isFinite(+target))throw Error("请选择有效日期和时间");
@@ -1018,10 +1023,10 @@ function saveCountdown(values,id=null){
     settings.setItem("calclab-countdowns",JSON.stringify(a));if(!savedCountdowns().some(x=>x.id===id))throw Error("倒计时保存失败");return id;
 }
 function sortedCountdowns(now=new Date(),mode=countdownSortMode){
-    const a=savedCountdowns();if(mode==="newest")return a;
+    const a=savedCountdowns(),pin=(a,b)=>Number(!!b.pinned)-Number(!!a.pinned);if(mode==="newest")return a.sort(pin);
     const decorated=a.map(item=>{try{const t=countdownTarget(item.values,now);return {item,label:t.label,time:+t.target};}catch{return {item,label:String(item.values[1]||""),time:Infinity};}});
-    if(mode==="name")decorated.sort((a,b)=>a.label.localeCompare(b.label,"zh-CN"));
-    else decorated.sort((a,b)=>{const rank=t=>!Number.isFinite(t)?2:t>=+now?0:1;return rank(a.time)-rank(b.time)||(rank(a.time)===1?b.time-a.time:a.time-b.time);});
+    if(mode==="name")decorated.sort((a,b)=>pin(a.item,b.item)||a.label.localeCompare(b.label,"zh-CN"));
+    else decorated.sort((a,b)=>{const rank=t=>!Number.isFinite(t)?2:t>=+now?0:1;return pin(a.item,b.item)||rank(a.time)-rank(b.time)||(rank(a.time)===1?b.time-a.time:a.time-b.time);});
     return decorated.map(x=>x.item);
 }
 function persistCountdown(result){
@@ -1130,10 +1135,11 @@ function lunarMonths(year){
     for(let month=1;month<=12;month++){months.push({month,leap:false,length:info&(0x10000>>month)?30:29});if(month===leap)months.push({month,leap:true,length:info&0x10000?30:29});}
     return months;
 }
+const lunarYearStarts=[];
 function lunarYearStart(year){
-    let offset=strictDay("1900-01-31");
-    for(let y=1900;y<year;y++)offset+=lunarMonths(y).reduce((n,m)=>n+m.length,0);
-    return offset;
+    if(!lunarYearStarts.length)lunarYearStarts.push(strictDay("1900-01-31"));
+    for(let y=1900+lunarYearStarts.length-1;y<year;y++)lunarYearStarts.push(lunarYearStarts.at(-1)+lunarMonths(y).reduce((n,m)=>n+m.length,0));
+    return lunarYearStarts[year-1900];
 }
 function solarToLunar(value){
     let x=strictDay(value),year=+value.slice(0,4);
@@ -1181,7 +1187,7 @@ const extraConfig={
  reverse:{title:"反推贷款利率",hint:"等额本息、固定月供、无额外费用；实际到账本金用于反推现金流利率。",fields:[number("实际到账本金","元"),number("贷款期限","月"),number("每月还款","元")],calc:([p,n,m])=>{if(!(p>0&&m>0&&Number.isInteger(n)&&n>0&&n<=1200))throw Error("请检查本金、月供和期限");if(m*n<p-1e-7)throw Error("总还款小于本金，无法反推非负利率");let lo=0,hi=1;const payment=r=>r===0?p/n:p*r/(-Math.expm1(-n*Math.log1p(r)));while(payment(hi)<m&&hi<1e6)hi*=2;if(payment(hi)<m)throw Error("利率超出计算范围");for(let i=0;i<100;i++){const mid=(lo+hi)/2;if(payment(mid)>m)hi=mid;else lo=mid;}const r=(lo+hi)/2;return [["月利率",pct(r*100)],["名义年利率",pct(r*1200)],["有效年化",pct(Math.expm1(12*Math.log1p(r))*100)],["总利息",money(m*n-p)],["总计还款",money(m*n)]];}},
  discount:{title:"折扣计算器",hint:"输入原价与折扣百分比，例如 80% 即 8 折。",fields:[number("原价","元"),number("折扣","%","80")],calc:([p,d])=>{if(p<0||d<0||d>100)throw Error("原价不能为负，折扣应在 0–100%");return [["折后价",money(p*d/100)],["优惠金额",money(p*(1-d/100))],["折数",formatNumber(d/10)+" 折"]];}},
  discountReverse:{title:"反推折扣",hint:"折扣 = 支付价 ÷ 原价；优惠率 = 1 − 折扣。",fields:[number("支付价","元"),number("原价","元")],calc:([paid,original])=>{if(original<=0||paid<0||paid>original)throw Error("原价须大于 0，支付价须在 0 至原价之间");const r=paid/original;return [["折数",formatNumber(r*10)+" 折"],["折扣比例",pct(r*100)],["优惠率",pct((1-r)*100)],["优惠金额",money(original-paid)]];}},
- countdown:{title:"倒计时 / 纪念日",hint:"设备当地时间。周末与下班计入 2026–2027 官方调休，其他年份按普通周末；生日和纪念日公历每年重复，自定义事件可选重复周期。月末不足时按该月末计算。",fields:[choice("事件类型",[["weekend","周末"],["offwork","下班"],["holiday","下个节假日"],["birthday","生日"],["anniversary","纪念日"],["custom","自定义"]]),{label:"名称（选填）",type:"text",value:"",optional:true},date("日期"),{label:"时间",type:"time",value:"18:00"},choice("选择节假日",[["nearest","最近的节假日"],...holidayStarts.map(([d,n])=>[d,d.slice(0,4)+" "+n+" · "+d.slice(5)])]),choice("重复周期",Object.entries(repeatNames))],calc:values=>countdownRows(values)},
+ countdown:{title:"倒计时 / 纪念日",hint:"设备当地时间。周末与下班计入 2026–2027 官方调休，其他年份按普通周末；生日和纪念日公历每年重复，支持农历生日、重复周期。公历或农历月末不足时按当月末；闰月生日遇无该闰月年份按普通月。",fields:[choice("事件类型",[["weekend","周末"],["offwork","下班"],["holiday","下个节假日"],["birthday","生日（公历）"],["lunarBirthday","生日（农历）"],["anniversary","纪念日"],["custom","自定义"]]),{label:"名称（选填）",type:"text",value:"",optional:true},date("日期"),{label:"时间",type:"time",value:"18:00"},choice("选择节假日",[["nearest","最近的节假日"],...holidayStarts.map(([d,n])=>[d,d.slice(0,4)+" "+n+" · "+d.slice(5)])]),choice("重复周期",Object.entries(repeatNames)),choice("农历生日月份",lunarMonthNames.map((m,i)=>[String(i+1),m+"月"])),choice("农历生日日期",Array.from({length:30},(_,i)=>[String(i+1),lunarDayName(i+1)])),choice("闰月生日",[["no","非闰月"],["yes","优先闰月"]])],calc:values=>countdownRows(values)},
  life:{title:"人生旅程",hint:"参考年龄可自行调整，仅是时间进度假设，不代表预期寿命。按公历自然日计算。",fields:[date("出生日期",""),number("参考年龄","岁","80"),{label:"名称",type:"text",value:"",optional:true}],calc:([birth,target])=>{const r=lifeData(birth,target);return [["当前年龄",r.age+" 周岁"],["已经历",r.elapsed+" 天"],["精确年龄",(()=>{const a=preciseAge(birth,todayISO());return a.years+" 岁 "+a.months+" 个月 "+a.days+" 天";})()],["人生周数",Math.floor(r.elapsed/7)+" 周 "+r.elapsed%7+" 天"],["参考目标日期",r.target],["人生进度",pct(r.ratio*100)],["距离参考目标",r.remaining+" 天"],["下次生日",r.nextBirthday],["生日倒计时",r.birthdayDays+" 天"]];}},
  rmb:{title:"人民币大写",hint:"支持非负人民币金额，最多12位整数、2位小数。",fields:[{label:"金额",type:"number",unit:"元",value:"",raw:true}],calc:([raw])=>[["人民币大写",rmbUpper(raw)]]},
  unit:{title:"单位换算",hint:"点击任意单位输入数值，其他单位实时联动。",fields:[],calc:([kind,v,a,b])=>[["换算结果",formatNumber(convertUnit(kind,v,a,b))+" "+unitSymbol(kind,b)]]},
@@ -1574,17 +1580,18 @@ extraDialog.addEventListener("close",()=>{if(extraDialog.open)return;unitSwipe=n
 const toolSupplement=document.getElementById("toolSupplement");
 function persistLifeResult(r){const saved=saveLifeProfile(r.values);extraFields.querySelector('[data-field="2"]').value=saved.values[2];renderToolSupplement(saved.values);extraStatus.textContent="人生档案已保存";}
 function countdownIcon(kind){
-    const paths={weekend:'<rect x="4" y="6" width="16" height="15" rx="3"/><path d="M8 3v6m8-6v6M4 11h16"/>',offwork:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l-4 3"/>',holiday:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m3 0h1M7 17h2m3 0h2"/>',birthday:'<path d="M4 13h16v8H4zM4 17h16M8 13V9m4 4V8m4 5V9M8 6v1m4-3v2m4 0v1"/>',anniversary:'<path d="M12 20 4.5 12.5a5 5 0 0 1 7.5-6.6 5 5 0 0 1 7.5 6.6Z"/>',custom:'<circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m5 1 2-2m-7 4v5l3 2"/>'};
+    const paths={lunarBirthday:'<path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5ZM17 3v6m-3-3h6"/>',weekend:'<rect x="4" y="6" width="16" height="15" rx="3"/><path d="M8 3v6m8-6v6M4 11h16"/>',offwork:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l-4 3"/>',holiday:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m3 0h1M7 17h2m3 0h2"/>',birthday:'<path d="M4 13h16v8H4zM4 17h16M8 13V9m4 4V8m4 5V9M8 6v1m4-3v2m4 0v1"/>',anniversary:'<path d="M12 20 4.5 12.5a5 5 0 0 1 7.5-6.6 5 5 0 0 1 7.5 6.6Z"/>',custom:'<circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m5 1 2-2m-7 4v5l3 2"/>'};
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[kind]||paths.custom)+'</svg>';
 }
 
 function updateCountdownFields(){
-    const inputs=extraFields.querySelectorAll("[data-field]");if(inputs.length<6)return;
+    const inputs=extraFields.querySelectorAll("[data-field]");if(inputs.length<9)return;
     const kind=inputs[0].value;
     inputs[2].closest(".sheet-row").hidden=!["birthday","anniversary","custom"].includes(kind);
     inputs[3].closest(".sheet-row").hidden=!["offwork","custom"].includes(kind);
     inputs[4].closest(".sheet-row").hidden=kind!=="holiday";
     inputs[5].closest(".sheet-row").hidden=kind!=="custom";
+    for(let i=6;i<9;i++)inputs[i].closest(".sheet-row").hidden=kind!=="lunarBirthday";
 }
 function updateLunarFields(){
     const inputs=extraFields.querySelectorAll("[data-field]");if(inputs.length!==6)return;
@@ -1628,7 +1635,7 @@ function renderToolSupplement(values){
         toolSupplement.append(list);return;
     }
     // Keep rows stable during the second-by-second refresh. Rebuild only for ordering or selection changes.
-    const items=sortedCountdowns(),signature=JSON.stringify([countdownActiveId,countdownSortMode,items.map(x=>x.id)]);
+    const items=sortedCountdowns(),signature=JSON.stringify([countdownActiveId,countdownSortMode,items.map(x=>[x.id,!!x.pinned])]);
     if(!toolSupplement.querySelector(".countdown-saved")||toolSupplement.dataset.count!==signature){
         toolSupplement.replaceChildren();toolSupplement.dataset.count=signature;
         const save=document.createElement("button");save.type="button";save.className="countdown-save";save.onclick=()=>{const r=calcExtra();if(r)persistCountdown(r);};toolSupplement.append(save);
@@ -1644,7 +1651,8 @@ function renderToolSupplement(values){
             const text=document.createElement("span");text.className="countdown-text";const title=document.createElement("strong");title.className="countdown-name";const detail=document.createElement("span");detail.className="countdown-detail";text.append(title,detail);
             const chevron=document.createElement("span");chevron.className="countdown-chevron";chevron.setAttribute("aria-hidden","true");chevron.textContent="›";b.append(icon,text,chevron);
             const del=document.createElement("button");del.type="button";del.className="countdown-delete";del.setAttribute("aria-label","删除倒计时");del.textContent="×";del.onclick=()=>{settings.setItem("calclab-countdowns",JSON.stringify(savedCountdowns().filter(x=>x.id!==item.id)));if(countdownActiveId===item.id)countdownActiveId=null;renderToolSupplement(values);};
-            row.append(b,del);list.append(row);
+            const pin=document.createElement("button");pin.type="button";pin.className="countdown-pin";pin.setAttribute("aria-label",item.pinned?"取消置顶":"置顶倒计时");pin.setAttribute("aria-pressed",String(!!item.pinned));pin.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-3 1-4 4v3l-2 2-6-6 2-2h3l4-4zM9 15l-6 6"/></svg>';pin.onclick=()=>{const all=savedCountdowns(),x=all.find(x=>x.id===item.id);if(x){x.pinned=!x.pinned;settings.setItem("calclab-countdowns",JSON.stringify(all));renderToolSupplement(values);}};
+            row.append(b,pin,del);list.append(row);
         }
         if(!list.children.length){const empty=document.createElement("div");empty.className="sheet-placeholder";empty.textContent="还没有保存的倒计时";list.append(empty);}
     }
@@ -1652,12 +1660,12 @@ function renderToolSupplement(values){
     const entries=new Map([...toolSupplement.querySelectorAll("[data-countdown-id]")].map(x=>[x.dataset.countdownId,x]));
     for(const item of items){
         const b=entries.get(item.id);if(!b)continue;
-        try{const r=countdownRows(item.values),kind=item.values[0],repeat=kind==="custom"?repeatNames[item.values[5]||"once"]:["birthday","anniversary"].includes(kind)?"每年":"";b.querySelector(".countdown-name").textContent=r[0][1];b.querySelector(".countdown-detail").textContent=(repeat&&repeat!=="不重复"?repeat+" · ":"")+r[3][0]+" "+r[3][1];}catch{b.querySelector(".countdown-name").textContent=item.values[1]||"节假日";b.querySelector(".countdown-detail").textContent="需要更新事件日期";}
+        try{const r=countdownRows(item.values),kind=item.values[0],repeat=kind==="custom"?repeatNames[item.values[5]||"once"]:["birthday","lunarBirthday","anniversary"].includes(kind)?"每年":"";b.querySelector(".countdown-name").textContent=r[0][1];b.querySelector(".countdown-detail").textContent=(repeat&&repeat!=="不重复"?repeat+" · ":"")+r[3][0]+" "+r[3][1];}catch{b.querySelector(".countdown-name").textContent=item.values[1]||"节假日";b.querySelector(".countdown-detail").textContent="需要更新事件日期";}
     }
 }
 setInterval(()=>{
     if(!extraDialog.open||activeExtra!=="countdown"||document.hidden)return;
-    const inputs=[...extraFields.querySelectorAll("[data-field]")];if(inputs.length!==6)return;
+    const inputs=[...extraFields.querySelectorAll("[data-field]")];if(inputs.length!==9)return;
     try{const values=inputs.map(x=>x.value),rows=countdownRows(values),nodes=extraResult.querySelectorAll(".result-row strong");rows.forEach((r,i)=>{if(nodes[i]){nodes[i].textContent=r[1];nodes[i].previousElementSibling.textContent=r[0];}});renderToolSupplement(values);}catch{}
 },1000);
 
@@ -1679,7 +1687,7 @@ applyDisplayPrefs();
 let bodyHold=null,bodyBlockUntil=0;
 const sheetBody=extraDialog.querySelector(".sheet-body");
 function holdStart(e){
-    if(!extraDialog.open||extraMore.getAttribute("aria-expanded")==="true"||e.target.closest("input,select,textarea,.countdown-delete,.countdown-save,.library-action,.tool-pref-action,.library-icon,.formula-card"))return;
+    if(!extraDialog.open||extraMore.getAttribute("aria-expanded")==="true"||e.target.closest("input,select,textarea,.countdown-delete,.countdown-pin,.countdown-add,.countdown-save,.library-action,.tool-pref-action,.library-icon,.formula-card"))return;
     const p=e.touches?.[0]||e;if(e.touches&&e.touches.length!==1)return;
     bodyHold={x:p.clientX,y:p.clientY,t:performance.now(),offset:0,dragging:false,cancel:false};
 }
@@ -2083,7 +2091,7 @@ function validateBackup(raw){
     const idok=x=>typeof x==="string"&&x.length>0&&x.length<=150;
     const scalar=x=>x===null||["string","number","boolean"].includes(typeof x);
     const vals=(x,n)=>x&&idok(x.id)&&Array.isArray(x.values)&&x.values.length>=n&&x.values.length<=20&&x.values.every(scalar);
-    arrayCheck("calclab-countdowns",100,x=>vals(x,4)&&typeof x.values[0]==="string"&&typeof x.values[1]==="string"&&typeof x.values[2]==="string");
+    arrayCheck("calclab-countdowns",100,x=>vals(x,4)&&typeof x.values[0]==="string"&&typeof x.values[1]==="string"&&typeof x.values[2]==="string"&&(x.pinned===undefined||typeof x.pinned==="boolean"));
     arrayCheck("calclab-life-profiles",1000,x=>vals(x,3)&&typeof x.values[0]==="string"&&Number.isFinite(Number(x.values[1]))&&typeof x.values[2]==="string");
     arrayCheck("calclab-formula-library",FORMULA_LIMIT,x=>{if(!x||!idok(x.id))return false;validateFormulaTemplate(x);return true;});
     const legacy=read("calclab-life-profile");if(legacy!==null&&(!legacy||!Array.isArray(legacy.values)||legacy.values.length<2||!legacy.values.every(scalar)))throw Error("旧版人生档案格式错误");

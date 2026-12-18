@@ -897,3 +897,7 @@ dialog[data-overlay][open]{display:block;}
 .countdown-list-head .countdown-add{flex:none;white-space:nowrap;}
 .countdown-save:disabled{opacity:.45;cursor:default;}
 .countdown-card.life-selected{background:#ff9f0a13;}
+
+.countdown-pin{display:grid;place-items:center;width:36px;height:40px;flex:none;border:0;background:transparent;color:#99999f;cursor:pointer;padding:8px;}
+.countdown-pin svg{width:19px;height:19px;}
+.countdown-pin[aria-pressed=true]{color:#ff9f0a;background:#ff9f0a0d;border-radius:8px;}

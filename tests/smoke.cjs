@@ -94,7 +94,7 @@ async function test(engine, name) {
       const dates=await page.evaluate(()=>{
         const fails=fn=>{try{fn();return false;}catch{return true;}};
         const solar=["1900-01-31","1997-03-18","2023-03-22","2025-07-25","2027-02-05","2027-02-06","2027-06-09","2027-09-15","2100-12-31"];
-        return {official:officialWorkdayRange("2027-01-31","2027-02-14"),official2026:officialWorkdayRange("2026-01-01","2026-01-04"),outside:fails(()=>officialWorkdayRange("2025-12-31","2026-01-01")),lunar:solar.map(solarToLunar),roundtrip:solar.map(d=>{const r=solarToLunar(d);return lunarToSolar(r.year,r.month,r.day,r.leap);}),badLeap:fails(()=>lunarToSolar(2027,2,1,true)),badDay:fails(()=>lunarToSolar(2026,12,30,false)),ganzhi:lunarCalendarRows(["solar","1997-03-18"])[5][1],repeat:[todayFor(repeatTarget("2026-12-31","18:00","monthly",new Date(2027,1,28,18,1))),todayFor(repeatTarget("2024-02-29","18:00","yearly",new Date(2027,1,27))),todayFor(repeatTarget("2026-01-01","08:00","weekly",new Date(2026,0,8,9)))],work:todayFor(countdownTarget(["offwork","","2027-02-05","18:00"],new Date(2027,1,5,9)).target),weekend:todayFor(countdownTarget(["weekend","","2027-01-30","18:00"],new Date(2027,0,31,9)).target)};
+        return {official:officialWorkdayRange("2027-01-31","2027-02-14"),official2026:officialWorkdayRange("2026-01-01","2026-01-04"),outside:fails(()=>officialWorkdayRange("2025-12-31","2026-01-01")),lunar:solar.map(solarToLunar),roundtrip:solar.map(d=>{const r=solarToLunar(d);return lunarToSolar(r.year,r.month,r.day,r.leap);}),badLeap:fails(()=>lunarToSolar(2027,2,1,true)),badDay:fails(()=>lunarToSolar(2026,12,30,false)),ganzhi:lunarCalendarRows(["solar","1997-03-18"])[5][1],repeat:[todayFor(repeatTarget("2026-12-31","18:00","monthly",new Date(2027,1,28,18,1))),todayFor(repeatTarget("2024-02-29","18:00","yearly",new Date(2027,1,27))),todayFor(repeatTarget("2026-01-01","08:00","weekly",new Date(2026,0,8,9)))],lunarBirthday:todayFor(countdownTarget(["lunarBirthday","","","18:00","nearest","once","2","1","yes"],new Date(2023,1,1,10)).target),work:todayFor(countdownTarget(["offwork","","2027-02-05","18:00"],new Date(2027,1,5,9)).target),weekend:todayFor(countdownTarget(["weekend","","2027-01-30","18:00"],new Date(2027,0,31,9)).target)};
       });
       assert.deepEqual(dates.official,{total:15,work:6,holidays:9,weekends:0,makeup:2});
       assert.deepEqual(dates.official2026,{total:4,work:1,holidays:3,weekends:0,makeup:1});
@@ -103,7 +103,7 @@ async function test(engine, name) {
       assert.deepEqual(dates.roundtrip,["1900-01-31","1997-03-18","2023-03-22","2025-07-25","2027-02-05","2027-02-06","2027-06-09","2027-09-15","2100-12-31"]);
       assert.equal(dates.lunar[6].month,5);assert.equal(dates.lunar[6].day,5);assert.equal(dates.lunar[7].month,8);assert.equal(dates.lunar[7].day,15);
       assert.equal(dates.ganzhi,"己未日");assert.deepEqual(dates.repeat,["2027-03-31","2027-02-28","2026-01-15"]);
-      assert.equal(dates.work,"2027-02-14");assert.equal(dates.weekend,"2027-02-06");
+      assert.equal(dates.lunarBirthday,"2023-03-22");assert.equal(dates.work,"2027-02-14");assert.equal(dates.weekend,"2027-02-06");
       await functionButton.click();await page.locator("#openSettingsBtn").click();
       if(!await page.locator("#displayPreferences").evaluate(e=>e.open))await page.locator("#displayPreferences summary").click();
       await page.locator("#decimalSetting").evaluate(e=>{e.value="2";e.dispatchEvent(new Event("input",{bubbles:true}));});
@@ -145,6 +145,12 @@ async function test(engine, name) {
         assert.match(await page.locator(".countdown-entry").first().innerText(),/另一个事件/);
         await page.locator(".countdown-sort").selectOption("soonest");
         assert.match(await page.locator(".countdown-entry").first().innerText(),/更新名称/);
+        await page.locator(".countdown-pin").last().click();
+        assert.match(await page.locator(".countdown-entry").first().innerText(),/另一个事件/);
+        assert.equal(await page.locator(".countdown-pin").first().getAttribute("aria-pressed"),"true");
+        await page.locator(".countdown-pin").first().click();
+        assert.match(await page.locator(".countdown-entry").first().innerText(),/更新名称/);
+
         await page.locator(".countdown-delete").first().click();await page.locator(".countdown-delete").first().click();
         assert.equal(await page.locator(".countdown-entry").count(),0);
 
