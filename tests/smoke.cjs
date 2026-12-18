@@ -70,7 +70,7 @@ async function test(engine, name) {
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       assert.equal(await page.locator(".settings-version").count(),0);
-      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0.15.0/);
+      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.15\.1/);
       assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
       assert.equal(await page.locator("#displayPreferences").evaluate(e=>e.open),false);
       await page.locator("#displayPreferences summary").click();
@@ -90,6 +90,20 @@ async function test(engine, name) {
       assert.equal(await page.evaluate(()=>lifeData("2000-01-01",80,"2020-12-31").birthdayDays),1);
       assert.equal(await page.evaluate(()=>countdownTarget(["holiday","","2026-12-16","18:00","2027-10-01"],new Date(2026,11,16,12)).label),"国庆节假期");
       assert.equal(await page.evaluate(()=>countdownTarget(["holiday","","2026-12-16","18:00"],new Date(2026,11,16,12)).label),"元旦");
+      // Official calendar and deterministic civil lunar conversion, including leap months.
+      const dates=await page.evaluate(()=>{
+        const fails=fn=>{try{fn();return false;}catch{return true;}};
+        const solar=["1900-01-31","1997-03-18","2023-03-22","2025-07-25","2027-02-05","2027-02-06","2027-06-09","2027-09-15","2100-12-31"];
+        return {official:officialWorkdayRange("2027-01-31","2027-02-14"),official2026:officialWorkdayRange("2026-01-01","2026-01-04"),outside:fails(()=>officialWorkdayRange("2025-12-31","2026-01-01")),lunar:solar.map(solarToLunar),roundtrip:solar.map(d=>{const r=solarToLunar(d);return lunarToSolar(r.year,r.month,r.day,r.leap);}),badLeap:fails(()=>lunarToSolar(2027,2,1,true)),badDay:fails(()=>lunarToSolar(2026,12,30,false)),ganzhi:lunarCalendarRows(["solar","1997-03-18"])[5][1],repeat:[todayFor(repeatTarget("2026-12-31","18:00","monthly",new Date(2027,1,28,18,1))),todayFor(repeatTarget("2024-02-29","18:00","yearly",new Date(2027,1,27))),todayFor(repeatTarget("2026-01-01","08:00","weekly",new Date(2026,0,8,9)))],work:todayFor(countdownTarget(["offwork","","2027-02-05","18:00"],new Date(2027,1,5,9)).target),weekend:todayFor(countdownTarget(["weekend","","2027-01-30","18:00"],new Date(2027,0,31,9)).target)};
+      });
+      assert.deepEqual(dates.official,{total:15,work:6,holidays:9,weekends:0,makeup:2});
+      assert.deepEqual(dates.official2026,{total:4,work:1,holidays:3,weekends:0,makeup:1});
+      assert.ok(dates.outside&&dates.badLeap&&dates.badDay);
+      assert.deepEqual(dates.lunar.slice(1,6),[{year:1997,month:2,day:10,leap:false},{year:2023,month:2,day:1,leap:true},{year:2025,month:6,day:1,leap:true},{year:2026,month:12,day:29,leap:false},{year:2027,month:1,day:1,leap:false}]);
+      assert.deepEqual(dates.roundtrip,["1900-01-31","1997-03-18","2023-03-22","2025-07-25","2027-02-05","2027-02-06","2027-06-09","2027-09-15","2100-12-31"]);
+      assert.equal(dates.lunar[6].month,5);assert.equal(dates.lunar[6].day,5);assert.equal(dates.lunar[7].month,8);assert.equal(dates.lunar[7].day,15);
+      assert.equal(dates.ganzhi,"己未日");assert.deepEqual(dates.repeat,["2027-03-31","2027-02-28","2026-01-15"]);
+      assert.equal(dates.work,"2027-02-14");assert.equal(dates.weekend,"2027-02-06");
       await functionButton.click();await page.locator("#openSettingsBtn").click();
       if(!await page.locator("#displayPreferences").evaluate(e=>e.open))await page.locator("#displayPreferences summary").click();
       await page.locator("#decimalSetting").evaluate(e=>{e.value="2";e.dispatchEvent(new Event("input",{bubbles:true}));});
@@ -106,11 +120,46 @@ async function test(engine, name) {
         await page.locator(".countdown-save").click();assert.equal(await page.locator(".countdown-entry").count(),1);
         assert.equal(await page.locator(".countdown-entry svg").count(),1);
         await page.locator('[data-field="0"]').selectOption("holiday");
-        assert.equal(await page.locator('[data-field="4"] option').count(),8);
+        assert.equal(await page.locator('[data-field="4"] option').count(),15);
         assert.equal(await page.locator('[data-field="4"]').inputValue(),"nearest");
         await page.locator('[data-field="4"]').selectOption("2027-10-01");
         assert.match(await page.locator("#extraResult").innerText(),/国庆节假期/);
         await page.locator(".countdown-delete").click();assert.equal(await page.locator(".countdown-entry").count(),0);
+        await page.locator(".countdown-add").click();
+        await page.locator('[data-field="1"]').fill("每月提醒");
+        await page.locator('[data-field="2"]').fill("2026-12-31");
+        await page.locator('[data-field="5"]').selectOption("monthly");
+        await page.locator(".countdown-save").click();assert.equal(await page.locator(".countdown-entry").count(),1);
+        const firstId=await page.locator(".countdown-entry").getAttribute("data-countdown-id");
+        await page.locator(".countdown-entry").click();
+        await page.locator('[data-field="1"]').fill("更新名称");
+        await page.locator(".countdown-save").click();
+        assert.equal(await page.locator(".countdown-entry").count(),1,"editing must not duplicate");
+        assert.equal(await page.locator(".countdown-entry").getAttribute("data-countdown-id"),firstId);
+        assert.match(await page.locator(".countdown-entry").innerText(),/更新名称/);
+        await page.locator(".countdown-add").click();
+        await page.locator('[data-field="1"]').fill("另一个事件");
+        await page.locator('[data-field="2"]').fill("2099-01-01");
+        await page.locator(".countdown-save").click();assert.equal(await page.locator(".countdown-entry").count(),2);
+        await page.locator(".countdown-sort").selectOption("newest");
+        assert.match(await page.locator(".countdown-entry").first().innerText(),/另一个事件/);
+        await page.locator(".countdown-sort").selectOption("soonest");
+        assert.match(await page.locator(".countdown-entry").first().innerText(),/更新名称/);
+        await page.locator(".countdown-delete").first().click();await page.locator(".countdown-delete").first().click();
+        assert.equal(await page.locator(".countdown-entry").count(),0);
+
+        await page.locator(".sheet-handle").click();
+        await functionButton.click();await page.locator('[data-menu-extra="lunar"]').click();
+        await page.locator('[data-field="1"]').fill("2027-02-06");
+        assert.match(await page.locator("#extraResult").innerText(),/正月初一/);
+        await page.locator('[data-field="0"]').selectOption("lunar");
+        assert.ok(!(await page.locator('[data-field="1"]').isVisible()));
+        await page.locator('[data-field="2"]').click();
+        for(const k of ["2","0","2","3"])await page.locator('[data-tool-key="'+k+'"]').click();
+        await page.locator('[data-tool-key="完成"]').click();
+        await page.locator('[data-field="3"]').selectOption("2");
+        await page.locator('[data-field="5"]').selectOption("yes");
+        assert.match(await page.locator("#extraResult").innerText(),/2023-03-22/);
         await page.locator(".sheet-handle").click();
         // Migration of the old single profile, plus two independent named records.
         await page.evaluate(()=>{localStorage.removeItem(LIFE_PROFILES_KEY);localStorage.setItem("calclab-life-profile",JSON.stringify({values:["2000-01-01",80]}));});
@@ -492,7 +541,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0.15.0/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.15\.1/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());

@@ -932,15 +932,58 @@ function loanValues(p,n,annual,method){
 
 function localDateTime(d,t="00:00"){const [y,m,day]=d.split("-").map(Number),[h,min]=t.split(":").map(Number);return new Date(y,m-1,day,h,min,0,0);}
 function annualDate(d,year){const m=+d.slice(5,7),day=+d.slice(8,10);return year+"-"+String(m).padStart(2,"0")+"-"+String(Math.min(day,new Date(year,m,0).getDate())).padStart(2,"0");}
-const holidayStarts=[["2027-01-01","元旦"],["2027-02-05","春节假期"],["2027-04-03","清明节假期"],["2027-05-01","劳动节假期"],["2027-06-09","端午节"],["2027-09-15","中秋节"],["2027-10-01","国庆节假期"]];
+/* Official mainland China schedules, published by the State Council General Office.
+   2026: https://www.beijing.gov.cn/zhengce/zhengcefagui/202511/t20251104_4258873.html
+   2027: https://www.dxh.gov.cn/ZWGK/zc_zwgk/ZFWJ/TZGG/202611/t20261106_2875104.shtml */
+const holidayRanges=[
+ ["2026-01-01","2026-01-03","元旦"],["2026-02-15","2026-02-23","春节假期"],["2026-04-04","2026-04-06","清明节假期"],["2026-05-01","2026-05-05","劳动节假期"],["2026-06-19","2026-06-21","端午节"],["2026-09-25","2026-09-27","中秋节"],["2026-10-01","2026-10-07","国庆节假期"],
+ ["2027-01-01","2027-01-03","元旦"],["2027-02-05","2027-02-13","春节假期"],["2027-04-03","2027-04-05","清明节假期"],["2027-05-01","2027-05-05","劳动节假期"],["2027-06-09","2027-06-09","端午节"],["2027-09-15","2027-09-15","中秋节"],["2027-10-01","2027-10-07","国庆节假期"]
+];
+const makeupDays=new Set(["2026-01-04","2026-02-14","2026-02-28","2026-05-09","2026-09-20","2026-10-10","2027-01-31","2027-02-14","2027-05-08","2027-09-26","2027-10-09"]);
+const holidayStarts=holidayRanges.map(([start,,name])=>[start,name]);
+const officialCalendarCovered=d=>d>="2026-01-01"&&d<="2027-12-31";
+const officialHoliday=d=>holidayRanges.find(([a,b])=>d>=a&&d<=b);
+function workingDay(d,official=true){
+    const weekday=new Date(strictDay(d)*86400000).getUTCDay();
+    if(official&&officialCalendarCovered(d)){if(makeupDays.has(d))return true;if(officialHoliday(d))return false;}
+    return weekday!==0&&weekday!==6;
+}
+function officialWorkdayRange(start,end){
+    const a=strictDay(start),b=strictDay(end);if(b<a)throw Error("结束日期不能早于开始日期");
+    if(!officialCalendarCovered(start)||!officialCalendarCovered(end))throw Error("官方日历仅覆盖 2026–2027 年；其他年份请选择普通周一至周五");
+    let work=0,holidays=0,weekends=0,makeup=0;
+    for(let n=a;n<=b;n++){const d=iso(n);if(makeupDays.has(d)){work++;makeup++;}else if(officialHoliday(d))holidays++;else if(workingDay(d))work++;else weekends++;}
+    return {total:b-a+1,work,holidays,weekends,makeup};
+}
+const repeatNames={once:"不重复",daily:"每天",weekly:"每周",monthly:"每月",yearly:"每年"};
+function repeatTarget(date,clock,repeat,now){
+    const anchor=localDateTime(date,clock);if(repeat==="once"||anchor>=now)return anchor;
+    const today=todayFor(now),delta=strictDay(today)-strictDay(date);
+    let offset=0,at;
+    if(repeat==="daily"||repeat==="weekly"){
+        const interval=repeat==="daily"?1:7;offset=Math.floor(delta/interval)*interval;
+        at=localDateTime(iso(strictDay(date)+offset),clock);if(at<now)at=localDateTime(iso(strictDay(date)+offset+interval),clock);
+    }else if(repeat==="monthly"||repeat==="yearly"){
+        const interval=repeat==="monthly"?1:12,months=(+today.slice(0,4)-+date.slice(0,4))*12+ +today.slice(5,7)- +date.slice(5,7);
+        offset=Math.floor(months/interval)*interval;at=localDateTime(clampedMonth(date,offset),clock);
+        if(at<now)at=localDateTime(clampedMonth(date,offset+interval),clock);
+    }else throw Error("无效的重复周期");
+    return at;
+}
 function countdownTarget(values,now=new Date()){
-    const [kind,name,date,time,holidayChoice="nearest"]=values,today=todayFor(now),clock=time||"18:00";
-    let target,label=name.trim();
-    if(kind==="weekend"){target=localDateTime(today);const add=(6-target.getDay()+7)%7;target.setDate(target.getDate()+add);if(target<now&&target.getDay()!==now.getDay())target.setDate(target.getDate()+7);label=label||"周末";}
-    else if(kind==="offwork"){target=localDateTime(today,clock);while(target<=now||[0,6].includes(target.getDay())){target.setDate(target.getDate()+1);}label=label||"下班";}
-    else if(kind==="holiday"){const next=holidayChoice==="nearest"?holidayStarts.find(x=>x[0]>=today):holidayStarts.find(x=>x[0]===holidayChoice);if(!next)throw Error("暂无下一次已公布的假期，请选择指定假期或自定义日期");target=localDateTime(next[0]);label=label||next[1];}
-    else if(kind==="birthday"||kind==="anniversary"){let d=annualDate(date,now.getFullYear());if(d<today)d=annualDate(date,now.getFullYear()+1);target=localDateTime(d);label=label||(kind==="birthday"?"生日":"纪念日");}
-    else{target=localDateTime(date,clock);label=label||"自定义事件";}
+    const [kind,name,date,time,holidayChoice="nearest",repeat="once"]=values,today=todayFor(now),clock=time||"18:00";
+    let target,label=String(name||"").trim();
+    if(kind==="weekend"){
+        target=localDateTime(today);if([0,6].includes(target.getDay())&&!workingDay(today))label=label||"周末";
+        else{while(![0,6].includes(target.getDay())||workingDay(todayFor(target)))target.setDate(target.getDate()+1);label=label||"周末";}
+    }
+    else if(kind==="offwork"){
+        civilMinutes(today,clock);target=localDateTime(today,clock);while(target<=now||!workingDay(todayFor(target)))target.setDate(target.getDate()+1);label=label||"下班";
+    }
+    else if(kind==="holiday"){const next=holidayChoice==="nearest"?holidayRanges.find(x=>x[1]>=today):holidayRanges.find(x=>x[0]===holidayChoice);if(!next)throw Error("暂无下一次已公布的假期，请选择指定假期或自定义日期");target=localDateTime(next[0]);label=label||next[2];}
+    else if(kind==="birthday"||kind==="anniversary"){strictDay(date);let d=annualDate(date,now.getFullYear());if(d<today)d=annualDate(date,now.getFullYear()+1);target=localDateTime(d);label=label||(kind==="birthday"?"生日":"纪念日");}
+    else if(kind==="custom"){civilMinutes(date,clock);if(!Object.hasOwn(repeatNames,repeat))throw Error("无效的重复周期");target=repeatTarget(date,clock,repeat,now);label=label||"自定义事件";}
+    else throw Error("无效的事件类型");
     if(!Number.isFinite(+target))throw Error("请选择有效日期和时间");
     return {target,label};
 }
@@ -968,7 +1011,22 @@ function rmbUpper(raw){
     out=(out||"零")+"元";const j=+decimal[0],fen=+decimal[1];return out+(!j&&!fen?"整":(j?digits[j]+"角":fen?"零":"")+(fen?digits[fen]+"分":""));
 }
 const savedCountdowns=()=>{try{const a=JSON.parse(settings.getItem("calclab-countdowns")||"[]");return Array.isArray(a)?a:[];}catch{return [];}};
-function saveCountdown(values){countdownTarget(values);const a=savedCountdowns();a.unshift({id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),values});settings.setItem("calclab-countdowns",JSON.stringify(a.slice(0,100)));}
+let countdownActiveId=null,countdownSortMode="soonest";
+function saveCountdown(values,id=null){
+    countdownTarget(values);const a=savedCountdowns(),existing=a.find(x=>x.id===id);
+    if(existing){existing.values=values;}else{if(a.length>=100)throw Error("最多保存 100 个倒计时，请先删除不需要的事件");id=Date.now().toString(36)+Math.random().toString(36).slice(2,7);a.unshift({id,values});}
+    settings.setItem("calclab-countdowns",JSON.stringify(a));if(!savedCountdowns().some(x=>x.id===id))throw Error("倒计时保存失败");return id;
+}
+function sortedCountdowns(now=new Date(),mode=countdownSortMode){
+    const a=savedCountdowns();if(mode==="newest")return a;
+    const decorated=a.map(item=>{try{const t=countdownTarget(item.values,now);return {item,label:t.label,time:+t.target};}catch{return {item,label:String(item.values[1]||""),time:Infinity};}});
+    if(mode==="name")decorated.sort((a,b)=>a.label.localeCompare(b.label,"zh-CN"));
+    else decorated.sort((a,b)=>{const rank=t=>!Number.isFinite(t)?2:t>=+now?0:1;return rank(a.time)-rank(b.time)||(rank(a.time)===1?b.time-a.time:a.time-b.time);});
+    return decorated.map(x=>x.item);
+}
+function persistCountdown(result){
+    try{countdownActiveId=saveCountdown(result.values,countdownActiveId);renderToolSupplement(result.values);extraStatus.textContent="倒计时已保存";}catch(e){extraStatus.textContent=e.message;}
+}
 const units={
  length:[["km","千米",1000],["m","米",1],["dm","分米",.1],["cm","厘米",.01],["mm","毫米",.001],["um","微米",1e-6],["nm","纳米",1e-9],["pm","皮米",1e-12],["mi","英里",1609.344],["yd","码",.9144],["ft","英尺",.3048],["in","英寸",.0254],["nmi","海里",1852],["chi","市尺",1/3],["cun","市寸",1/30],["zhang","市丈",10/3]],
  area:[["km2","平方千米",1e6],["m2","平方米",1],["dm2","平方分米",.01],["cm2","平方厘米",1e-4],["mm2","平方毫米",1e-6],["ha","公顷",1e4],["a","公亩",100],["mu","亩",2000/3],["acre","英亩",4046.8564224],["ft2","平方英尺",.09290304]],
@@ -1026,9 +1084,85 @@ function splitPayment(total,people){
     const base=Math.floor(amount/people),remainder=amount-base*people;
     return {base,remainder,people};
 }
+/* Lunar month data: yize/solarlunar, const/lunarInfo.js (ISC), blob 5b355da73042d6883a1b9e8a502bfc9252e0cb96.
+ISC License
+
+Copyright (c) 2015, yize
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+*/
+const lunarMonthData=[
+    0x04bd8,0x04ae0,0x0a570,0x054d5,0x0d260,0x0d950,0x16554,0x056a0,0x09ad0,0x055d2,
+    0x04ae0,0x0a5b6,0x0a4d0,0x0d250,0x1d255,0x0b540,0x0d6a0,0x0ada2,0x095b0,0x14977,
+    0x04970,0x0a4b0,0x0b4b5,0x06a50,0x06d40,0x1ab54,0x02b60,0x09570,0x052f2,0x04970,
+    0x06566,0x0d4a0,0x0ea50,0x06e95,0x05ad0,0x02b60,0x186e3,0x092e0,0x1c8d7,0x0c950,
+    0x0d4a0,0x1d8a6,0x0b550,0x056a0,0x1a5b4,0x025d0,0x092d0,0x0d2b2,0x0a950,0x0b557,
+    0x06ca0,0x0b550,0x15355,0x04da0,0x0a5b0,0x14573,0x052b0,0x0a9a8,0x0e950,0x06aa0,
+    0x0aea6,0x0ab50,0x04b60,0x0aae4,0x0a570,0x05260,0x0f263,0x0d950,0x05b57,0x056a0,
+    0x096d0,0x04dd5,0x04ad0,0x0a4d0,0x0d4d4,0x0d250,0x0d558,0x0b540,0x0b6a0,0x195a6,
+    0x095b0,0x049b0,0x0a974,0x0a4b0,0x0b27a,0x06a50,0x06d40,0x0af46,0x0ab60,0x09570,
+    0x04af5,0x04970,0x064b0,0x074a3,0x0ea50,0x06b58,0x05ac0,0x0ab60,0x096d5,0x092e0,
+    0x0c960,0x0d954,0x0d4a0,0x0da50,0x07552,0x056a0,0x0abb7,0x025d0,0x092d0,0x0cab5,
+    0x0a950,0x0b4a0,0x0baa4,0x0ad50,0x055d9,0x04ba0,0x0a5b0,0x15176,0x052b0,0x0a930,
+    0x07954,0x06aa0,0x0ad50,0x05b52,0x04b60,0x0a6e6,0x0a4e0,0x0d260,0x0ea65,0x0d530,
+    0x05aa0,0x076a3,0x096d0,0x04afb,0x04ad0,0x0a4d0,0x1d0b6,0x0d250,0x0d520,0x0dd45,
+    0x0b5a0,0x056d0,0x055b2,0x049b0,0x0a577,0x0a4b0,0x0aa50,0x1b255,0x06d20,0x0ada0,
+    0x14b63,0x09370,0x049f8,0x04970,0x064b0,0x168a6,0x0ea50,0x06b20,0x1a6c4,0x0aae0,
+    0x092e0,0x0d2e3,0x0c960,0x0d557,0x0d4a0,0x0da50,0x05d55,0x056a0,0x0a6d0,0x055d4,
+    0x052d0,0x0a9b8,0x0a950,0x0b4a0,0x0b6a6,0x0ad50,0x055a0,0x0aba4,0x0a5b0,0x052b0,
+    0x0b273,0x06930,0x07337,0x06aa0,0x0ad50,0x14b55,0x04b60,0x0a570,0x054e4,0x0d160,
+    0x0e968,0x0d520,0x0daa0,0x16aa6,0x056d0,0x04ae0,0x0a9d4,0x0a4d0,0x0d150,0x0f252,
+    0x0d520
+];
+function lunarMonths(year){
+    if(!Number.isInteger(year)||year<1900||year>2100)throw Error("支持农历 1900–2100 年");
+    const info=lunarMonthData[year-1900],leap=info&15,months=[];
+    for(let month=1;month<=12;month++){months.push({month,leap:false,length:info&(0x10000>>month)?30:29});if(month===leap)months.push({month,leap:true,length:info&0x10000?30:29});}
+    return months;
+}
+function lunarYearStart(year){
+    let offset=strictDay("1900-01-31");
+    for(let y=1900;y<year;y++)offset+=lunarMonths(y).reduce((n,m)=>n+m.length,0);
+    return offset;
+}
+function solarToLunar(value){
+    let x=strictDay(value),year=+value.slice(0,4);
+    if(value<"1900-01-31"||value>"2100-12-31")throw Error("支持公历 1900-01-31 至 2100-12-31");
+    let start=lunarYearStart(year);if(x<start){year--;start=lunarYearStart(year);}
+    x-=start;for(const m of lunarMonths(year)){if(x<m.length)return {year,month:m.month,day:x+1,leap:m.leap};x-=m.length;}
+    throw Error("日期超出支持范围");
+}
+function lunarToSolar(year,month,day,leap=false){
+    const months=lunarMonths(year);let offset=lunarYearStart(year);
+    for(const m of months){if(m.month===month&&m.leap===leap){
+        if(!Number.isInteger(day)||day<1||day>m.length)throw Error("该农历月份只有 "+m.length+" 天");
+        const result=iso(offset+day-1);if(result>"2100-12-31")throw Error("日期超出支持范围");return result;
+    }offset+=m.length;}
+    throw Error("该年份没有所选农历月份（或闰月）");
+}
+const lunarMonthNames=["正","二","三","四","五","六","七","八","九","十","冬","腊"];
+function lunarDayName(day){const n="一二三四五六七八九十";return day===10?"初十":day===20?"二十":day===30?"三十":(day<10?"初":day<20?"十":"廿")+n[(day-1)%10];}
+const cycleName=n=>{const i=((n%60)+60)%60;return "甲乙丙丁戊己庚辛壬癸"[i%10]+"子丑寅卯辰巳午未申酉戌亥"[i%12];};
+function lunarCalendarRows([mode,solar,year,month,day,leap]){
+    const date=mode==="lunar"?lunarToSolar(year,+month,+day,leap==="yes"):solar,r=solarToLunar(date),weekday=new Date(strictDay(date)*86400000).toLocaleDateString("zh-CN",{weekday:"long",timeZone:"UTC"}),yearIndex=r.year-1984;
+    const lunar=r.year+" 年 "+(r.leap?"闰":"")+lunarMonthNames[r.month-1]+"月"+lunarDayName(r.day);
+    return [[mode==="lunar"?"公历日期":"农历日期",mode==="lunar"?date:lunar],[mode==="lunar"?"农历日期":"公历日期",mode==="lunar"?lunar:date],["星期",weekday],["生肖（春节起）","鼠牛虎兔龙蛇马羊猴鸡狗猪"[((yearIndex%12)+12)%12]],["农历年干支",cycleName(yearIndex)+"年"],["日干支",cycleName(strictDay(date)-strictDay("2027-02-06")+52)+"日"]];
+}
+
 const extraConfig={
  metric:{title:"同比 / 环比",hint:"绝对变化 = 本期 − 对比期；相对变化 = 绝对变化 ÷ 对比期。百分比指标的绝对变化使用 pp。",fields:[choice("对比方式",[["mom","环比"],["yoy","同比"],["normal","普通对比"]]),number("本期","%",""),number("上期","%",""),choice("指标类型",[["percent","百分比 %"],["number","普通数值"],["currency","金额 元"]])],calc:([mode,a,b,type])=>{const d=a-b,rel=b===0?null:d/b*100,abs=type==="percent"?signed(d,"pp"):type==="currency"?signed(d," 元"):((d>0?"+":"")+formatNumber(d));return [["绝对变化",abs],["相对变化",rel===null?"无法计算（对比期为 0）":signed(rel,"%")],["结果描述",modeNames[mode]+(d===0?"持平":d>0?"提升 ":"下降 ")+(d===0?"":abs.replace(/^[+-]/,""))+(rel===null?"；对比期为 0":"，相对变化 "+signed(rel,"%"))]];}},
- workdays:{title:"工作日计算",hint:"含开始日和结束日；周一至周五计为工作日，不包含中国法定节假日及调休规则。",fields:[date("开始日期"),date("结束日期")],calc:([a,b])=>{const r=weekdayRange(a,b);return [["工作日",r.weekdays+" 天"],["周末",r.weekends+" 天"],["总天数（含首尾）",r.total+" 天"]];}},
+ workdays:{title:"工作日计算",hint:"含首尾。中国大陆 2026–2027 年官方放假及补班日已内置；其他年份请选择普通周一至周五。",fields:[date("开始日期"),date("结束日期"),choice("工作日口径",[["official","中国大陆官方调休"],["weekdays","周一至周五"]])],calc:([a,b,mode="official"])=>{if(mode==="weekdays"){const r=weekdayRange(a,b);return [["工作日",r.weekdays+" 天"],["周末",r.weekends+" 天"],["总天数（含首尾）",r.total+" 天"]];}const r=officialWorkdayRange(a,b);return [["工作日",r.work+" 天"],["休息日",r.holidays+r.weekends+" 天"],["官方假期（含周末）",r.holidays+" 天"],["普通周末",r.weekends+" 天"],["调休补班（已计入工作日）",r.makeup+" 天"],["总天数（含首尾）",r.total+" 天"]];}},
+ lunar:{title:"公历 / 农历转换",hint:"支持公历 1900-01-31 至 2100-12-31；生肖与农历年干支以春节为界，日干支按民用日历，不是八字排盘。",fields:[choice("转换方向",[["solar","公历 → 农历"],["lunar","农历 → 公历"]]),date("公历日期"),number("农历年份","年",()=>String(new Date().getFullYear())),choice("农历月份",lunarMonthNames.map((m,i)=>[String(i+1),m+"月"])),choice("农历日期",Array.from({length:30},(_,i)=>[String(i+1),lunarDayName(i+1)])),choice("是否闰月",[["no","非闰月"],["yes","闰月"]])],calc:lunarCalendarRows},
  timediff:{title:"时间间隔",hint:"按同一时区的钟表时间相减；支持跨日，不计夏令时变化。",fields:[date("开始日期"),{label:"开始时间",type:"time",value:"09:00"},date("结束日期"),{label:"结束时间",type:"time",value:"18:00"}],calc:([a,t,b,u])=>{const n=civilMinutes(b,u)-civilMinutes(a,t);if(n<0)throw Error("结束时间不能早于开始时间");return [["时间间隔",Math.floor(n/1440)+" 天 "+Math.floor(n%1440/60)+" 小时 "+n%60+" 分"],["总小时",formatNumber(n/60)+" 小时"],["总分钟",formatNumber(n)+" 分钟"]];}},
  splitbill:{title:"AA 分账",hint:"按分均摊，不能整除时由部分人多付 0.01 元，确保合计等于账单。",fields:[number("账单总额","元"),number("分摊人数","人","2")],calc:([total,p])=>{const r=splitPayment(total,p);return [["每人约付",money(total/p)],...(r.remainder?[["多付 1 分的人",r.remainder+" 人 × "+money((r.base+1)/100)],["其余人",p-r.remainder+" 人 × "+money(r.base/100)]]:[["每人实付",money(r.base/100)]]),["账单合计",money(total)]];}},
  fuel:{title:"油耗 / 油费",hint:"以行驶里程和实际加油量计算平均油耗；油价为手动输入。",fields:[number("行驶里程","km"),number("消耗油量","L"),number("油价","元/L")],calc:([km,l,p])=>{validAmount(km,l,p);if(km<=0)throw Error("行驶里程须大于 0");return [["百公里油耗",formatNumber(l/km*100)+" L/100km"],["总油费",money(l*p)],["每公里油费",money(l*p/km)]];}},
@@ -1047,7 +1181,7 @@ const extraConfig={
  reverse:{title:"反推贷款利率",hint:"等额本息、固定月供、无额外费用；实际到账本金用于反推现金流利率。",fields:[number("实际到账本金","元"),number("贷款期限","月"),number("每月还款","元")],calc:([p,n,m])=>{if(!(p>0&&m>0&&Number.isInteger(n)&&n>0&&n<=1200))throw Error("请检查本金、月供和期限");if(m*n<p-1e-7)throw Error("总还款小于本金，无法反推非负利率");let lo=0,hi=1;const payment=r=>r===0?p/n:p*r/(-Math.expm1(-n*Math.log1p(r)));while(payment(hi)<m&&hi<1e6)hi*=2;if(payment(hi)<m)throw Error("利率超出计算范围");for(let i=0;i<100;i++){const mid=(lo+hi)/2;if(payment(mid)>m)hi=mid;else lo=mid;}const r=(lo+hi)/2;return [["月利率",pct(r*100)],["名义年利率",pct(r*1200)],["有效年化",pct(Math.expm1(12*Math.log1p(r))*100)],["总利息",money(m*n-p)],["总计还款",money(m*n)]];}},
  discount:{title:"折扣计算器",hint:"输入原价与折扣百分比，例如 80% 即 8 折。",fields:[number("原价","元"),number("折扣","%","80")],calc:([p,d])=>{if(p<0||d<0||d>100)throw Error("原价不能为负，折扣应在 0–100%");return [["折后价",money(p*d/100)],["优惠金额",money(p*(1-d/100))],["折数",formatNumber(d/10)+" 折"]];}},
  discountReverse:{title:"反推折扣",hint:"折扣 = 支付价 ÷ 原价；优惠率 = 1 − 折扣。",fields:[number("支付价","元"),number("原价","元")],calc:([paid,original])=>{if(original<=0||paid<0||paid>original)throw Error("原价须大于 0，支付价须在 0 至原价之间");const r=paid/original;return [["折数",formatNumber(r*10)+" 折"],["折扣比例",pct(r*100)],["优惠率",pct((1-r)*100)],["优惠金额",money(original-paid)]];}},
- countdown:{title:"倒计时 / 纪念日",hint:"按设备当地时间；周末指周六零点，下班默认工作日 18:00（不考虑调休）；节假日使用中国大陆 2027 年官方假期起始日。生日与纪念日按公历每年重复。",fields:[choice("事件类型",[["weekend","周末"],["offwork","下班"],["holiday","下个节假日"],["birthday","生日"],["anniversary","纪念日"],["custom","自定义"]]),{label:"名称（选填）",type:"text",value:"",optional:true},date("日期"),{label:"时间",type:"time",value:"18:00"},choice("选择节假日",[["nearest","最近的节假日"],...holidayStarts.map(([d,n])=>[d,n+" · "+d])])],calc:values=>countdownRows(values)},
+ countdown:{title:"倒计时 / 纪念日",hint:"设备当地时间。周末与下班计入 2026–2027 官方调休，其他年份按普通周末；生日和纪念日公历每年重复，自定义事件可选重复周期。月末不足时按该月末计算。",fields:[choice("事件类型",[["weekend","周末"],["offwork","下班"],["holiday","下个节假日"],["birthday","生日"],["anniversary","纪念日"],["custom","自定义"]]),{label:"名称（选填）",type:"text",value:"",optional:true},date("日期"),{label:"时间",type:"time",value:"18:00"},choice("选择节假日",[["nearest","最近的节假日"],...holidayStarts.map(([d,n])=>[d,d.slice(0,4)+" "+n+" · "+d.slice(5)])]),choice("重复周期",Object.entries(repeatNames))],calc:values=>countdownRows(values)},
  life:{title:"人生旅程",hint:"参考年龄可自行调整，仅是时间进度假设，不代表预期寿命。按公历自然日计算。",fields:[date("出生日期",""),number("参考年龄","岁","80"),{label:"名称",type:"text",value:"",optional:true}],calc:([birth,target])=>{const r=lifeData(birth,target);return [["当前年龄",r.age+" 周岁"],["已经历",r.elapsed+" 天"],["精确年龄",(()=>{const a=preciseAge(birth,todayISO());return a.years+" 岁 "+a.months+" 个月 "+a.days+" 天";})()],["人生周数",Math.floor(r.elapsed/7)+" 周 "+r.elapsed%7+" 天"],["参考目标日期",r.target],["人生进度",pct(r.ratio*100)],["距离参考目标",r.remaining+" 天"],["下次生日",r.nextBirthday],["生日倒计时",r.birthdayDays+" 天"]];}},
  rmb:{title:"人民币大写",hint:"支持非负人民币金额，最多12位整数、2位小数。",fields:[{label:"金额",type:"number",unit:"元",value:"",raw:true}],calc:([raw])=>[["人民币大写",rmbUpper(raw)]]},
  unit:{title:"单位换算",hint:"点击任意单位输入数值，其他单位实时联动。",fields:[],calc:([kind,v,a,b])=>[["换算结果",formatNumber(convertUnit(kind,v,a,b))+" "+unitSymbol(kind,b)]]},
@@ -1204,6 +1338,8 @@ function openExtra(key,values,profileId=null){
         lifeActiveId=profileId;
         if(profileId)settings.setItem(LIFE_SELECTED_KEY,profileId);
     }
+    if(key==="countdown")countdownActiveId=profileId;
+    if(key==="workdays"&&values?.length===2)values=[...values,"weekdays"];
     const cfg=extraConfig[key];if(!cfg)return;releaseNativeEditor(extraDialog);activeExtra=key;closeToolKeyboard();setSheetMore(false);document.getElementById("toolSupplement").hidden=true;document.getElementById("toolSupplement").replaceChildren();
     extraDialog.classList.toggle("unit-sheet",key==="unit");unitTabs.hidden=key!=="unit";
     document.getElementById("extraTitle").textContent=cfg.title;document.getElementById("extraHint").textContent=cfg.hint;extraFields.replaceChildren();extraStatus.textContent="";
@@ -1226,7 +1362,7 @@ function openExtra(key,values,profileId=null){
         const onFieldChange=()=>{
             if(inp.value===lastInputValue)return;
             lastInputValue=inp.value;
-            if(key==="metric")updateMetricFields();if(key==="countdown")updateCountdownFields();calcExtra();
+            if(key==="metric")updateMetricFields();if(key==="countdown")updateCountdownFields();if(key==="lunar")updateLunarFields();calcExtra();
         };
         inp.addEventListener("input",onFieldChange);
         inp.addEventListener("change",onFieldChange);
@@ -1236,7 +1372,7 @@ function openExtra(key,values,profileId=null){
     });
     if(key==="life"){const nameRow=extraFields.querySelector('[data-field="2"]')?.closest(".sheet-row");if(nameRow)extraFields.prepend(nameRow);}
     if(key==="metric")updateMetricFields();
-    if(key==="countdown")updateCountdownFields();
+    if(key==="countdown")updateCountdownFields();if(key==="lunar")updateLunarFields();
     if(!extraDialog.open){extraDialog.showModal();focusPanel(extraDialog);}
     extraDialog.querySelector(".sheet-body").scrollTop=0;calcExtra();
 }
@@ -1246,7 +1382,7 @@ function calcExtra(){
     if(activeExtra==="unit")return calcUnitSheet();
     const cfg=extraConfig[activeExtra],inputs=[...extraFields.querySelectorAll("[data-field]")].sort((a,b)=>Number(a.dataset.field)-Number(b.dataset.field));extraResult.replaceChildren();extraStatus.textContent="";
     try{
-        if(inputs.some((x,i)=>cfg.fields[i].type!=="select"&&!cfg.fields[i].optional&&!x.value.trim()))throw Error("输入数值后实时显示结果");
+        if(inputs.some((x,i)=>!x.closest(".sheet-row").hidden&&cfg.fields[i].type!=="select"&&!cfg.fields[i].optional&&!x.value.trim()))throw Error("输入数值后实时显示结果");
         const values=inputs.map((x,i)=>cfg.fields[i].type==="number"&&!cfg.fields[i].raw?Number(x.value):x.value);
         if(values.some(x=>typeof x==="number"&&!Number.isFinite(x)))throw Error("数值无效");
         const rows=cfg.calc(values);rows.forEach(([k,v])=>{const row=document.createElement("div");row.className="sheet-row result-row";const label=document.createElement("span"),val=document.createElement("strong");label.textContent=k;val.textContent=v;row.append(label,val);extraResult.append(row);});renderToolSupplement(values);return {values,rows};
@@ -1306,7 +1442,7 @@ for(const target of [sheetHandle,sheetHead]){
 sheetHandle.addEventListener("click",()=>{if(!suppressHandleClick)closeToolSheet();suppressHandleClick=false;});
 extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")){releaseNativeEditor(extraDialog);if(activeToolInput)closeToolKeyboard();}});
 
-document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);if(activeExtra==="formulaLibrary"){await saveFormulaCalculation();return;}const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){saveCountdown(r.values);renderToolSupplement(r.values);extraStatus.textContent="倒计时已保存";return;}if(activeExtra==="life"){persistLifeResult(r);return;}await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch(e){extraStatus.textContent=activeExtra==="life"?e.message:"历史保存失败";}};
+document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);if(activeExtra==="formulaLibrary"){await saveFormulaCalculation();return;}const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){persistCountdown(r);return;}if(activeExtra==="life"){persistLifeResult(r);return;}await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+r.values.join(" / "),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch(e){extraStatus.textContent=activeExtra==="life"?e.message:"历史保存失败";}};
 document.getElementById("extraCopy").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
 
 /* Measure the real standalone layout viewport; safe-area padding is handled by CSS. */
@@ -1385,7 +1521,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.15.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.15.1 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1443,11 +1579,17 @@ function countdownIcon(kind){
 }
 
 function updateCountdownFields(){
-    const inputs=extraFields.querySelectorAll("[data-field]");if(inputs.length<5)return;
+    const inputs=extraFields.querySelectorAll("[data-field]");if(inputs.length<6)return;
     const kind=inputs[0].value;
     inputs[2].closest(".sheet-row").hidden=!["birthday","anniversary","custom"].includes(kind);
     inputs[3].closest(".sheet-row").hidden=!["offwork","custom"].includes(kind);
     inputs[4].closest(".sheet-row").hidden=kind!=="holiday";
+    inputs[5].closest(".sheet-row").hidden=kind!=="custom";
+}
+function updateLunarFields(){
+    const inputs=extraFields.querySelectorAll("[data-field]");if(inputs.length!==6)return;
+    const lunar=inputs[0].value==="lunar";inputs[1].closest(".sheet-row").hidden=lunar;
+    for(let i=2;i<6;i++)inputs[i].closest(".sheet-row").hidden=!lunar;
 }
 function renderToolSupplement(values){
     toolSupplement.hidden=!["countdown","life"].includes(activeExtra);
@@ -1485,30 +1627,37 @@ function renderToolSupplement(values){
         if(!all.length){const empty=document.createElement("div");empty.className="sheet-placeholder";empty.textContent="暂无档案，可保存自己或家人的人生旅程。";list.append(empty);}
         toolSupplement.append(list);return;
     }
-    // Do not rebuild the saved rows every second; only update their live text.
-    if(!toolSupplement.querySelector(".countdown-saved")||toolSupplement.dataset.count!==String(savedCountdowns().map(x=>x.id).join(","))){
-        toolSupplement.replaceChildren();toolSupplement.dataset.count=savedCountdowns().map(x=>x.id).join(",");
-        const save=document.createElement("button");save.type="button";save.className="countdown-save";save.textContent="＋ 保存此倒计时";save.onclick=()=>{const r=calcExtra();if(r){saveCountdown(r.values);renderToolSupplement(r.values);extraStatus.textContent="倒计时已保存";}};toolSupplement.append(save);
-        const title=document.createElement("div");title.className="sheet-section-title";title.textContent="已保存的倒计时";toolSupplement.append(title);
+    // Keep rows stable during the second-by-second refresh. Rebuild only for ordering or selection changes.
+    const items=sortedCountdowns(),signature=JSON.stringify([countdownActiveId,countdownSortMode,items.map(x=>x.id)]);
+    if(!toolSupplement.querySelector(".countdown-saved")||toolSupplement.dataset.count!==signature){
+        toolSupplement.replaceChildren();toolSupplement.dataset.count=signature;
+        const save=document.createElement("button");save.type="button";save.className="countdown-save";save.onclick=()=>{const r=calcExtra();if(r)persistCountdown(r);};toolSupplement.append(save);
+        const head=document.createElement("div");head.className="countdown-list-head";
+        const title=document.createElement("span");title.textContent="已保存的倒计时";
+        const sort=document.createElement("select");sort.className="countdown-sort";sort.setAttribute("aria-label","倒计时排序");for(const [value,label] of [["soonest","即将到期"],["newest","最近创建"],["name","名称排序"]])sort.add(new Option(label,value));sort.value=countdownSortMode;sort.onchange=()=>{countdownSortMode=sort.value;renderToolSupplement(values);};
+        const add=document.createElement("button");add.type="button";add.className="life-add countdown-add";add.textContent="＋ 新建";add.onclick=()=>openExtra("countdown",["custom","",todayISO(),"18:00","nearest","once"]);head.append(title,sort,add);toolSupplement.append(head);
         const list=document.createElement("div");list.className="countdown-saved sheet-group";toolSupplement.append(list);
-        for(const item of savedCountdowns()){
-            const row=document.createElement("div");row.className="countdown-card";const b=document.createElement("button");b.type="button";b.className="countdown-entry";b.dataset.countdownId=item.id;b.onclick=()=>openExtra("countdown",item.values);
+        for(const item of items){
+            const row=document.createElement("div");row.className="countdown-card";row.classList.toggle("life-selected",item.id===countdownActiveId);
+            const b=document.createElement("button");b.type="button";b.className="countdown-entry";b.dataset.countdownId=item.id;b.setAttribute("aria-pressed",String(item.id===countdownActiveId));b.onclick=()=>openExtra("countdown",item.values,item.id);
             const icon=document.createElement("span");icon.className="countdown-icon";icon.innerHTML=countdownIcon(item.values[0]);
             const text=document.createElement("span");text.className="countdown-text";const title=document.createElement("strong");title.className="countdown-name";const detail=document.createElement("span");detail.className="countdown-detail";text.append(title,detail);
             const chevron=document.createElement("span");chevron.className="countdown-chevron";chevron.setAttribute("aria-hidden","true");chevron.textContent="›";b.append(icon,text,chevron);
-            const del=document.createElement("button");del.type="button";del.className="countdown-delete";del.setAttribute("aria-label","删除倒计时");del.textContent="×";del.onclick=()=>{settings.setItem("calclab-countdowns",JSON.stringify(savedCountdowns().filter(x=>x.id!==item.id)));renderToolSupplement(values);};
+            const del=document.createElement("button");del.type="button";del.className="countdown-delete";del.setAttribute("aria-label","删除倒计时");del.textContent="×";del.onclick=()=>{settings.setItem("calclab-countdowns",JSON.stringify(savedCountdowns().filter(x=>x.id!==item.id)));if(countdownActiveId===item.id)countdownActiveId=null;renderToolSupplement(values);};
             row.append(b,del);list.append(row);
         }
         if(!list.children.length){const empty=document.createElement("div");empty.className="sheet-placeholder";empty.textContent="还没有保存的倒计时";list.append(empty);}
     }
-    for(const item of savedCountdowns()){
-        const b=[...toolSupplement.querySelectorAll("[data-countdown-id]")].find(x=>x.dataset.countdownId===item.id);if(!b)continue;
-        try{const r=countdownRows(item.values);b.querySelector(".countdown-name").textContent=r[0][1];b.querySelector(".countdown-detail").textContent=r[3][0]+" "+r[3][1];}catch{b.querySelector(".countdown-name").textContent=item.values[1]||"节假日";b.querySelector(".countdown-detail").textContent="需要更新事件日期";}
+    const save=toolSupplement.querySelector(".countdown-save");save.textContent=countdownActiveId?"保存修改":"＋ 保存此倒计时";save.disabled=!values;
+    const entries=new Map([...toolSupplement.querySelectorAll("[data-countdown-id]")].map(x=>[x.dataset.countdownId,x]));
+    for(const item of items){
+        const b=entries.get(item.id);if(!b)continue;
+        try{const r=countdownRows(item.values),kind=item.values[0],repeat=kind==="custom"?repeatNames[item.values[5]||"once"]:["birthday","anniversary"].includes(kind)?"每年":"";b.querySelector(".countdown-name").textContent=r[0][1];b.querySelector(".countdown-detail").textContent=(repeat&&repeat!=="不重复"?repeat+" · ":"")+r[3][0]+" "+r[3][1];}catch{b.querySelector(".countdown-name").textContent=item.values[1]||"节假日";b.querySelector(".countdown-detail").textContent="需要更新事件日期";}
     }
 }
 setInterval(()=>{
     if(!extraDialog.open||activeExtra!=="countdown"||document.hidden)return;
-    const inputs=[...extraFields.querySelectorAll("[data-field]")];if(inputs.length!==5)return;
+    const inputs=[...extraFields.querySelectorAll("[data-field]")];if(inputs.length!==6)return;
     try{const values=inputs.map(x=>x.value),rows=countdownRows(values),nodes=extraResult.querySelectorAll(".result-row strong");rows.forEach((r,i)=>{if(nodes[i]){nodes[i].textContent=r[1];nodes[i].previousElementSibling.textContent=r[0];}});renderToolSupplement(values);}catch{}
 },1000);
 
@@ -1814,7 +1963,7 @@ function classifyHistory(item){
     if(item.type==="basic")return "basic";if(item.type==="metric")return "metric";
     const k=item.metadata?.key;
     if(["metric","gap","share"].includes(k))return "metric";
-    if(["dateadd","datediff","year","age","countdown","life","workdays","timediff"].includes(k))return "date";
+    if(["dateadd","datediff","year","age","countdown","life","workdays","timediff","lunar"].includes(k))return "date";
     if(["loan","reverse","discount","discountReverse","deposit","shopping","unitprice"].includes(k))return "finance";
     if(["splitbill","fuel","electric"].includes(k))return "daily";
     if(["unit","rmb","exchange"].includes(k))return "convert";
@@ -1915,7 +2064,7 @@ document.getElementById("exportHistoryCsv").onclick=()=>{
 const BACKUP_KEYS=["calclab-decimals","calclab-history-size","calclab-grouping","calclab-angle-mode","calclab-memory","calclab-last-answer","calclab-countdowns","calclab-life-profiles","calclab-life-selected","calclab-life-profile","calclab-tool-prefs","calclab-formula-library"];
 const BACKUP_MAX=8*1024*1024;
 function backupSettings(){return Object.fromEntries(BACKUP_KEYS.map(k=>[k,localStorage.getItem(k)]));}
-async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.15.0",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
+async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.15.1",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
 function safeBackupTree(x,depth=0){
     if(depth>24)throw Error("备份嵌套层级过深");
     if(x===null||typeof x==="boolean")return;

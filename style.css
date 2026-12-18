@@ -890,3 +890,10 @@ dialog[data-overlay][open]{display:block;}
 #settingsMenu .display-preferences .pref-group{border:0;padding:3px 5px 10px;}
 #settingsMenu #checkUpdateBtn small{font-size:14px;color:#f5f5f7;font-weight:500;text-align:right;}
 @media(prefers-reduced-motion:reduce){#settingsMenu .display-chevron{transition:none;}}
+/* V0.15.1: saved countdown management; native select and compact list header. */
+.countdown-list-head{display:flex;align-items:center;gap:8px;padding:0 4px 8px;color:#aaaab0;font-size:13px;}
+.countdown-list-head>span{flex:1;min-width:0;}
+.countdown-sort{min-width:0;max-width:110px;color:#d7d7da;background:#2c2c2e;border:1px solid #ffffff15;border-radius:8px;padding:6px 4px;font:inherit;color-scheme:dark;}
+.countdown-list-head .countdown-add{flex:none;white-space:nowrap;}
+.countdown-save:disabled{opacity:.45;cursor:default;}
+.countdown-card.life-selected{background:#ff9f0a13;}
