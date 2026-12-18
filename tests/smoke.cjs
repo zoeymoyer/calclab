@@ -70,7 +70,7 @@ async function test(engine, name) {
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       assert.equal(await page.locator(".settings-version").count(),0);
-      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.15\.3/);
+      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.16\.3/);
       assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
       assert.equal(await page.locator("#displayPreferences").evaluate(e=>e.open),false);
       await page.locator("#displayPreferences summary").click();
@@ -572,7 +572,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.15\.3/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.16\.3/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());
@@ -778,6 +778,26 @@ async function test(engine, name) {
         await page.evaluate(()=>{window.fetch=window.__testOriginalFetch;delete window.__testOriginalFetch;});
         await page.evaluate(()=>openExtra("exchange",["USD","CNY",100,""]));
         await page.getByRole("button",{name:"使用缓存"}).click();assert.match(await page.locator("#extraResult").innerText(),/Frankfurter 缓存/);
+        await page.locator(".sheet-handle").click();
+      }
+      const professional=await page.evaluate(()=>{
+        const close=(a,b,t=1e-8)=>Math.abs(a-b)<t;
+        const chain=chainData(["percent","流量,45,48\n转化,120,122\n单间夜,95,96"]),structure=structureData("新客,100,1000,150,1200\n老客,200,1000,240,1100"),ratio=ratioData(["percent",100,1000,150,1200]),ab=abConversion([120,1000,100,1000,"0.05"]),fish=abConversion([0,5,5,5,"0.05"]),st=statsData(["1,2,3,4,100","iqr"]),missing=structureData("旧组,10,100,0,0\n新组,0,0,20,100");
+        const throws=(f)=>{try{f();return false;}catch{return true;}};
+        return {chain:close(chain.delta,chain.effects.reduce((s,x)=>s+x,0)),structure:close(structure.delta,structure.value+structure.structure),missing:close(missing.delta,missing.structure)&&close(missing.value,0),ratio:close(ratio.delta,ratio.num+ratio.den),ab:close(ab.pv,.153,0.003)&&ab.low<0&&ab.high>0,fish:fish.small&&close(fish.pv,.0079365079,1e-6),welch:close(tP(2.22813885,10),.05,1e-6),sample:Math.abs(requiredN(.1,.12,.05,.8)-3840)<20,stats:st.outliers.length===1&&st.outliers[0]===100&&st.quantile(.5)===3,correlation:correlationRows(["1,2\n2,4\n3,6"])[0][1]==="1",cagr:cagrRows([100,121,2])[0][1]==="10.00%",weighted:weightedRows(["10, 1\n20, 3"])[0][1]==="17.5",goal:goalRows(["numerator",10,30,50,"integer"])[0][1]==="15",roi:roiRows([120,100])[0][1]==="1.2 倍",margin:marginRows([100,60,10])[0][1]==="40.00%",tgi:tgiRows([30,100,20,100])[0][1]==="150",funnel:funnelRows(["曝光,100\n详情,50\n下单,10"])[0][1]==="10.00%",invalid:throws(()=>parseRows("a,1\na,2",2,true))&&throws(()=>abConversion([10,1,0,1,"0.05"]))&&throws(()=>funnelData("A,10\nB,20"))};
+      });
+      assert.ok(Object.values(professional).every(Boolean),JSON.stringify(professional));
+      if(width===390){
+        await page.evaluate(()=>openExtra("chain",["percent","流量,45,48\n转化,120,122\n单间夜,95,96"]));
+        assert.equal(await page.locator(".schedule-table tbody tr").count(),3);assert.match(await page.locator("#extraResult").innerText(),/整体波动/);
+        await page.locator("#extraMore").click();await page.locator("#extraSave").click();
+        await page.waitForFunction(()=>document.getElementById("extraStatus").textContent==="已保存");
+        const saved=await page.evaluate(async()=>{const x=(await getHistory()).find(x=>x.metadata?.key==="chain");return [classifyHistory(x),x.metadata.values];});
+        assert.equal(saved[0],"metric");assert.equal(saved[1][1],"流量,45,48\n转化,120,122\n单间夜,95,96");
+        await page.locator(".sheet-handle").click();
+        await page.evaluate(()=>openExtra("sample",["sample",10,2,4000,"0.05","0.8"]));
+        assert.match(await page.locator("#extraResult").innerText(),/每组所需样本量/);
+        await page.locator('#extraFields [data-field="0"]').selectOption("mde");assert.match(await page.locator("#extraResult").innerText(),/最小可检测绝对提升/);
         await page.locator(".sheet-handle").click();
       }
       assert.deepEqual(errors,[]);

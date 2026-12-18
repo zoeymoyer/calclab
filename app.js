@@ -1318,7 +1318,7 @@ function renderFxSupplement(){
 }
 function renderAnalysisTable(title,headers,rows,note=""){
     toolSupplement.replaceChildren();const section=uiEl("section","loan-detail"),head=uiEl("div","detail-head"),viewport=uiEl("div","schedule-viewport"),table=uiEl("table","schedule-table"),thead=uiEl("thead"),tr=uiEl("tr"),tbody=uiEl("tbody"),pager=uiEl("div","schedule-pager"),pos=uiEl("span","schedule-position");let page=0;
-    const csvCell=v=>'"'+String(v).replace(/^[=+@-](?![\d.])/,"'$&").replace(/"/g,'""')+'"';
+    const csvCell=v=>'"'+String(v).replace(/^[=+@\-\t\r]/,"'$&").replace(/"/g,'""')+'"';
     head.append(uiEl("strong","",title),uiButton("导出 CSV","detail-action",()=>downloadLocalFile("CalcLab-"+title+"-"+todayISO()+".csv","\uFEFF"+[headers,...rows].map(r=>r.map(csvCell).join(",")).join("\r\n"),"text/csv;charset=utf-8")));section.append(head);if(note)section.append(uiEl("div","detail-note",note));
     viewport.tabIndex=0;viewport.setAttribute("aria-label",title+"，可横向滚动");headers.forEach(h=>{const th=uiEl("th","",h);th.scope="col";tr.append(th);});thead.append(tr);table.append(thead,tbody);viewport.append(table);section.append(viewport,pager);
     const prev=uiButton("‹ 上一页","detail-action",()=>{page--;draw();}),next=uiButton("下一页 ›","detail-action",()=>{page++;draw();});pager.append(prev,pos,next);
@@ -1326,7 +1326,86 @@ function renderAnalysisTable(title,headers,rows,note=""){
 }
 function updatePositionFields(){const x=fxInputs();if(x.length!==8)return;const target=x[0].value==="target";x[4].closest(".sheet-row").hidden=target;x[6].closest(".sheet-row").hidden=!target;x[7].closest(".sheet-row").hidden=!target;}
 
+/* Professional analytics — all inputs are local, no telemetry. */
+const paste=(label,placeholder)=>({label,type:"textarea",value:"",placeholder});
+const proNum=x=>{if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(x))throw Error("请输入有效数值（不要带千分位或百分号）");const v=Number(x);if(!Number.isFinite(v)||Math.abs(v)>1e12)throw Error("数值绝对值不能超过1万亿");return v;};
+function parseRows(raw,cols,label=false,max=500){const lines=String(raw).trim().split(/\r?\n/).filter(x=>x.trim());if(!lines.length||lines.length>max)throw Error("请粘贴1–"+max+"行数据");const names=new Set();return lines.map((line,i)=>{const clean=line.trim(),p=clean.split(clean.includes("\t")?/\t/:/[,，]/.test(clean)?/[,，]/:/\s+/).map(x=>x.trim());if(p.length!==cols||p.some(x=>!x))throw Error("第"+(i+1)+"行应有"+cols+"列，使用制表符、逗号或空格分隔");if(label){if(names.has(p[0]))throw Error("名称不能重复："+p[0]);names.add(p[0]);return [p[0],...p.slice(1).map(proNum)];}return p.map(proNum);});}
+const proFinite=(...x)=>{if(x.some(v=>!Number.isFinite(v)||Math.abs(v)>1e12))throw Error("数值超出范围");};
+const valueText=(x,rate)=>rate?pct(x*100):formatNumber(x);
+const deltaText=(x,rate)=>rate?signed(x*100,"pp"):(x>0?"+":"")+formatNumber(x);
+const contributionShare=(x,d)=>Math.abs(d)<1e-14?"—":pct(x/d*100);
+function cagrRows([a,b,y]){validAmount(a,b,y);if(a<=0||y<=0)throw Error("起始值和年数须大于0");const r=Math.expm1(Math.log(b/a)/y);if(!Number.isFinite(r))throw Error("结果超出范围");return [["复合年增长率",pct(r*100)],["累计增长率",pct((b/a-1)*100)],["增长量",formatNumber(b-a)]];}
+function weightedRows([raw]){const data=parseRows(raw,2);if(data.some(x=>x[1]<0))throw Error("权重不可为负");const w=data.reduce((s,x)=>s+x[1],0);if(!w)throw Error("权重合计须大于0");return [["加权平均",formatNumber(data.reduce((s,[v,q])=>s+v*q/w,0))],["权重合计",formatNumber(w)],["数据行数",String(data.length)]];}
+function goalRows([mode,n,d,p,round]){validAmount(n,d,p);if(d<=0||p<=0)throw Error("分母及目标比率须大于0");const x=p/100;let target=mode==="numerator"?d*x:n/x;if(round==="integer")target=mode==="numerator"?Math.ceil(target-1e-10):Math.floor(target+1e-10);if(mode==="denominator"&&target<=0)throw Error("目标分母必须大于0");const old=mode==="numerator"?n:d;return [[mode==="numerator"?"目标分子":"目标分母（上限）",formatNumber(target)],["与当前差值",formatNumber(target-old)],["当前比率",pct(n/d*100)],["反推后比率",pct((mode==="numerator"?target/d:n/target)*100)]];}
+function roiRows([benefit,cost]){proFinite(benefit,cost);if(cost<=0)throw Error("投入须大于0");return [["ROI（收益 / 投入）",formatNumber(benefit/cost)+" 倍"],["净回报率",pct((benefit-cost)/cost*100)],["收益减投入",formatNumber(benefit-cost)]];}
+function marginRows([rev,cost,other]){proFinite(rev,cost,other);if(rev<=0||cost<0||other<0)throw Error("收入须大于0，成本费用不可为负");return [["毛利率",pct((rev-cost)/rev*100)],["毛利",formatNumber(rev-cost)],["净利率（所填成本费用）",pct((rev-cost-other)/rev*100)],["净利",formatNumber(rev-cost-other)]];}
+function tgiRows([n,d,b,t]){validAmount(n,d,b,t);if(d<=0||t<=0||b<=0||n>d||b>t)throw Error("分子不可超过分母，基准占比及分母必须大于0");return [["TGI",formatNumber(n/d/(b/t)*100)],["样本占比",pct(n/d*100)],["基准占比",pct(b/t*100)],["占比差",signed((n/d-b/t)*100,"pp")]];}
+function funnelData(raw){const data=parseRows(raw,2,true,100);if(data.length<2||data[0][1]<=0||data.some((r,i)=>r[1]<0||(i&&r[1]>data[i-1][1])))throw Error("至少两步，首步大于0；同一漏斗计数须非负且逐步不增");return data;}
+function funnelRows([raw]){const a=funnelData(raw),first=a[0][1],last=a.at(-1)[1];return [["整体转化率",pct(last/first*100)],["总流失量",formatNumber(first-last)],["总流失率",pct((1-last/first)*100)],["漏斗层级",String(a.length)]];}
+function funnelTable(raw){const a=funnelData(raw);return a.map(([k,n],i)=>[k,formatNumber(n),i&&a[i-1][1]?pct(n/a[i-1][1]*100):i?"—":"100.00%",pct(n/a[0][1]*100),i?formatNumber(a[i-1][1]-n):"—"]);}
+function chainData([mode,raw]){const data=parseRows(raw,3,true,8);if(data.some(r=>r[1]<0||r[2]<0))throw Error("乘法因子须非负");const rate=mode==="percent",a=data.map(r=>r[1]/(rate?100:1)),b=data.map(r=>r[2]/(rate?100:1)),n=a.length,prod=x=>x.reduce((p,v)=>p*v,1),old=prod(a),cur=prod(b),delta=cur-old;
+    const fact=[1];for(let i=1;i<=n;i++)fact[i]=fact[i-1]*i;
+    const effects=a.map((x,i)=>{let sum=0;for(let mask=0;mask<2**n;mask++){if(mask&(1<<i))continue;let k=0,p=1;for(let j=0;j<n;j++){if(j===i)continue;if(mask&(1<<j)){k++;p*=b[j];}else p*=a[j];}sum+=(b[i]-x)*p*fact[k]*fact[n-k-1]/fact[n];}return sum;});return {rate,data,a,b,old,cur,delta,effects};}
+function chainRows(v){const r=chainData(v);return [["整体波动",deltaText(r.delta,r.rate)],["当前值",valueText(r.cur,r.rate)],["对比值",valueText(r.old,r.rate)],["Shapley 贡献合计",deltaText(r.effects.reduce((a,b)=>a+b,0),r.rate)]];}
+function chainTable(v){const r=chainData(v);return r.data.map(([name],i)=>[name,valueText(r.b[i],r.rate),valueText(r.a[i],r.rate),deltaText(r.b[i]-r.a[i],r.rate),deltaText(r.effects[i],r.rate),contributionShare(r.effects[i],r.delta)]);}
+function structureData(raw){const a=parseRows(raw,5,true,200);if(a.some(([k,n0,d0,n1,d1])=>[n0,d0,n1,d1].some(x=>x<0)||!d0&&n0||!d1&&n1))throw Error("分子分母不可为负；分母为0时分子须为0");const sum=i=>a.reduce((s,r)=>s+r[i],0),d0=sum(2),d1=sum(4);if(!d0||!d1)throw Error("两期总分母均须大于0");const old=sum(1)/d0,cur=sum(3)/d1,delta=cur-old;
+    const rows=a.map(([k,n,p,m,q])=>{const r0=p?n/p:q?m/q:0,r1=q?m/q:r0,w0=p/d0,w1=q/d1,value=(r1-r0)*(w0+w1)/2,structure=(w1-w0)*(r0+r1)/2;return {k,r0,r1,w0,w1,value,structure,total:value+structure,p,q};});return {old,cur,delta,rows,value:rows.reduce((s,r)=>s+r.value,0),structure:rows.reduce((s,r)=>s+r.structure,0)};}
+function structureRows([raw]){const r=structureData(raw);return [["整体波动",signed(r.delta*100,"pp")],["当前值",pct(r.cur*100)],["对比值",pct(r.old*100)],["值影响",signed(r.value*100,"pp")],["结构影响",signed(r.structure*100,"pp")]];}
+function structureTable(raw){const r=structureData(raw);return r.rows.map(x=>[x.k,x.q?pct(x.r1*100):"—",x.p?pct(x.r0*100):"—",x.p&&x.q?signed((x.r1-x.r0)*100,"pp"):"—",signed(x.value*100,"pp"),signed(x.structure*100,"pp"),signed(x.total*100,"pp"),contributionShare(x.total,r.delta),pct(x.w1*100),pct(x.w0*100)]);}
+function ratioData([mode,a,b,c,d]){proFinite(a,b,c,d);if(b<=0||d<=0)throw Error("两期分母须大于0");const old=a/b,cur=c/d,delta=cur-old,num=(c-a)*(1/b+1/d)/2,den=(a+c)*(1/d-1/b)/2;return {old,cur,delta,num,den,rate:mode==="percent",a,b,c,d};}
+function ratioRows(v){const r=ratioData(v);return [["整体波动",deltaText(r.delta,r.rate)],["当前值",valueText(r.cur,r.rate)],["对比值",valueText(r.old,r.rate)],["分子贡献",deltaText(r.num,r.rate)],["分母贡献",deltaText(r.den,r.rate)]];}
+function ratioTable(v){const r=ratioData(v);return [["分子",r.c,r.a,r.c-r.a,deltaText(r.num,r.rate),contributionShare(r.num,r.delta)],["分母",r.d,r.b,r.d-r.b,deltaText(r.den,r.rate),contributionShare(r.den,r.delta)]];}
+function normalTail(z){if(z===0)return .5;const x=Math.abs(z),t=1/(1+0.2316419*x),p=Math.exp(-x*x/2)/Math.sqrt(2*Math.PI)*t*(0.319381530+t*(-0.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));return z>=0?p:1-p;}
+function normalQuantile(p){let lo=-12,hi=12;for(let i=0;i<64;i++){const m=(lo+hi)/2;if(1-normalTail(m)<p)lo=m;else hi=m;}return (lo+hi)/2;}
+const pText=p=>p<0.0001?"<0.0001":p.toFixed(4);
+const sigText=(p,a)=>pText(p)+" · "+(p<a?"显著":"不显著");
+function wilson(x,n,z){const p=x/n,k=z*z/n,center=(p+k/2)/(1+k),half=z*Math.sqrt(p*(1-p)/n+k/(4*n))/(1+k);return [Math.max(0,center-half),Math.min(1,center+half)];}
+function logGamma(x){const p=[676.5203681218851,-1259.1392167224028,771.3234287776531,-176.6150291621406,12.507343278686905,-0.13857109526572012,9.984369578019572e-6,1.5056327351493116e-7];if(x<.5)return Math.log(Math.PI)-Math.log(Math.sin(Math.PI*x))-logGamma(1-x);x--;let y=.99999999999980993;for(let i=0;i<p.length;i++)y+=p[i]/(x+i+1);const t=x+p.length-.5;return .5*Math.log(2*Math.PI)+(x+.5)*Math.log(t)-t+Math.log(y);}
+function fisherExact(x,n,y,m){const k=x+y,N=n+m,lo=Math.max(0,k-m),hi=Math.min(k,n);if(hi-lo>10000)return null;const lc=(a,b)=>logGamma(a+1)-logGamma(b+1)-logGamma(a-b+1),l0=lc(n,x)+lc(m,y)-lc(N,k);let sum=0;for(let i=lo;i<=hi;i++){const l=lc(n,i)+lc(m,k-i)-lc(N,k);if(l<=l0+1e-7)sum+=Math.exp(l);}return Math.min(1,sum);}
+function abConversion([x,n,y,m,alpha]){alpha=+alpha;validAmount(x,n,y,m);if(![x,n,y,m].every(Number.isSafeInteger)||!n||!m||x>n||y>m||n+m>1e9)throw Error("请输入整数且转化数不超过样本量；两组总样本不超过10亿");const p=x/n,q=y/m,d=p-q,pool=(x+y)/(n+m),se=Math.sqrt(pool*(1-pool)*(1/n+1/m)),z=normalQuantile(1-alpha/2),[pl,pu]=wilson(x,n,z),[ql,qu]=wilson(y,m,z),low=Math.max(-1,d-Math.hypot(p-pl,qu-q)),high=Math.min(1,d+Math.hypot(pu-p,q-ql)),small=Math.min(n*pool,n*(1-pool),m*pool,m*(1-pool))<5;
+    const pv=small?fisherExact(x,n,y,m):Math.min(1,2*normalTail(Math.abs(d/se)));return {p,q,d,pv,low,high,small,alpha};}
+function abRows(v){const r=abConversion(v);return [["绝对 Lift",signed(r.d*100,"pp")],["相对 Lift",r.q?signed(r.d/r.q*100,"%"):"—（对照为0）"],["实验组转化率",pct(r.p*100)],["对照组转化率",pct(r.q*100)],["双侧 p 值 / 显著性",r.pv===null?"期望频数不足，未检验":sigText(r.pv,r.alpha)],[Math.round((1-r.alpha)*100)+"% 差值置信区间",signed(r.low*100,"pp")+" 至 "+signed(r.high*100,"pp")],["检验方法",r.small?"Fisher 精确检验（小样本）":"双样本比例 Z 检验"]];}
+function betaFraction(a,b,x){let c=1,d=1-(a+b)*x/(a+1);if(Math.abs(d)<1e-30)d=1e-30;d=1/d;let h=d;for(let m=1;m<=300;m++){let aa=m*(b-m)*x/((a+2*m-1)*(a+2*m));d=1+aa*d;c=1+aa/c;if(Math.abs(d)<1e-30)d=1e-30;if(Math.abs(c)<1e-30)c=1e-30;d=1/d;h*=d*c;aa=-(a+m)*(a+b+m)*x/((a+2*m)*(a+2*m+1));d=1+aa*d;c=1+aa/c;if(Math.abs(d)<1e-30)d=1e-30;if(Math.abs(c)<1e-30)c=1e-30;d=1/d;const step=d*c;h*=step;if(Math.abs(step-1)<3e-12)break;}return h;}
+function regBeta(x,a,b){if(x<=0)return 0;if(x>=1)return 1;const f=Math.exp(logGamma(a+b)-logGamma(a)-logGamma(b)+a*Math.log(x)+b*Math.log1p(-x));return x<(a+1)/(a+b+2)?f*betaFraction(a,b,x)/a:1-f*betaFraction(b,a,1-x)/b;}
+function tP(t,df){return df>1e6?Math.min(1,2*normalTail(Math.abs(t))):Math.max(0,Math.min(1,regBeta(df/(df+t*t),df/2,.5)));}
+function tCritical(alpha,df){let lo=0,hi=100;for(let i=0;i<70;i++){const mid=(lo+hi)/2;if(tP(mid,df)>alpha)lo=mid;else hi=mid;}return (lo+hi)/2;}
+function abMeanRows([n,a,s,m,b,t,alpha]){alpha=+alpha;proFinite(n,a,s,m,b,t);if(!Number.isInteger(n)||!Number.isInteger(m)||n<2||m<2||s<0||t<0)throw Error("两组样本量至少2，样本标准差非负");const d=a-b,v=s*s/n,w=t*t/m,se=Math.sqrt(v+w),df=(v+w)**2/(v*v/(n-1)+w*w/(m-1)),pv=se?tP(d/se,df):null,h=se?tCritical(alpha,df)*se:0;return [["绝对 Lift",formatNumber(d)],["相对 Lift",b?signed(d/b*100,"%"):"—（对照为0）"],["双侧 p 值 / 显著性",pv===null?"两组方差均为0，不执行检验":sigText(pv,alpha)],[Math.round((1-alpha)*100)+"% 差值置信区间",se?formatNumber(d-h)+" 至 "+formatNumber(d+h):"—"],["Welch 自由度",se?formatNumber(df):"—"]];}
+function requiredN(p,q,alpha,power){const mid=(p+q)/2;return ((normalQuantile(1-alpha/2)*Math.sqrt(2*mid*(1-mid))+normalQuantile(power)*Math.sqrt(p*(1-p)+q*(1-q)))**2)/(q-p)**2;}
+function sampleRows([mode,p,delta,n,alpha,power]){p/=100;delta/=100;alpha=+alpha;power=+power;if(!(p>0&&p<1))throw Error("基准转化率须在0–100%之间");if(mode==="sample"){if(!(delta>0&&p+delta<=1))throw Error("MDE须大于0且实验转化率不超过100%");const size=Math.ceil(requiredN(p,p+delta,alpha,power));if(!Number.isSafeInteger(size))throw Error("样本量超出计算范围");return [["每组所需样本量",formatNumber(size)],["两组合计",formatNumber(2*size)],["目标绝对 Lift",signed(delta*100,"pp")],["目标相对 Lift",signed(delta/p*100,"%")]];}
+    if(!Number.isSafeInteger(n)||n<2||n>1e9)throw Error("每组样本量须为2–10亿整数");if(requiredN(p,1,alpha,power)>n)throw Error("样本量太少：即使提升至100%也达不到目标功效");let lo=0,hi=1-p;for(let i=0;i<70;i++){const mid=(lo+hi)/2;if(requiredN(p,p+mid,alpha,power)>n)lo=mid;else hi=mid;}return [["最小可检测绝对提升",signed(hi*100,"pp")],["相对 MDE",signed(hi/p*100,"%")],["目标实验转化率",pct((p+hi)*100)]];}
+function updateSampleFields(){const x=fxInputs();if(x.length!==6)return;const sample=x[0].value==="sample";x[2].closest(".sheet-row").hidden=!sample;x[3].closest(".sheet-row").hidden=sample;}
+function statsData([raw,method]){const a=String(raw).trim().split(/[\s,，;；]+/).map(proNum);if(!a.length||a.length>2000)throw Error("支持1–2000个数值");let mean=0,m2=0;a.forEach((x,i)=>{const d=x-mean;mean+=d/(i+1);m2+=d*(x-mean);});a.sort((x,y)=>x-y);const quantile=p=>{const h=(a.length-1)*p,i=Math.floor(h);return a[i]+(h-i)*((a[i+1]??a[i])-a[i]);},sd=Math.sqrt(Math.max(0,m2/a.length)),q1=quantile(.25),q3=quantile(.75),iqr=q3-q1,lo=method==="iqr"?q1-1.5*iqr:mean-3*sd,hi=method==="iqr"?q3+1.5*iqr:mean+3*sd;return {a,mean,sd,sample:a.length>1?Math.sqrt(Math.max(0,m2/(a.length-1))):null,quantile,lo,hi,outliers:a.filter(x=>x<lo||x>hi)};}
+function statsRows(v){const r=statsData(v);return [["平均值",formatNumber(r.mean)],["样本量",String(r.a.length)],["中位数",formatNumber(r.quantile(.5))],["总体标准差",formatNumber(r.sd)],["样本标准差",r.sample===null?"—":formatNumber(r.sample)],...[[.25,"P25"],[.75,"P75"],[.9,"P90"],[.95,"P95"],[.99,"P99"]].map(([p,k])=>[k,formatNumber(r.quantile(p))]),["最大值 / 最小值",formatNumber(r.a.at(-1))+" / "+formatNumber(r.a[0])],["异常阈值",formatNumber(r.lo)+" 至 "+formatNumber(r.hi)],["异常值数量",String(r.outliers.length)]];}
+function correlationRows([raw]){const a=parseRows(raw,2);if(a.length<2)throw Error("至少2对数据");let mx=0,my=0,xx=0,yy=0,xy=0;a.forEach(([x,y],i)=>{const dx=x-mx,dy=y-my;mx+=dx/(i+1);my+=dy/(i+1);xx+=dx*(x-mx);yy+=dy*(y-my);xy+=dx*(y-my);});if(xx<=0||yy<=0)throw Error("常量列的相关系数无定义");const r=Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy))),s=xy/xx;return [["Pearson 相关系数",formatNumber(r)],["R²",formatNumber(r*r)],["回归斜率",formatNumber(s)],["回归截距",formatNumber(my-s*mx)],["数据对数",String(a.length)]];}
+const alphaChoice=()=>choice("显著性水平",[["0.05","5%（95% CI）"],["0.01","1%（99% CI）"],["0.1","10%（90% CI）"]]);
+const proConfigs={
+ cagr:{title:"CAGR 复合增长率",hint:"适用正起始值、非负期末值，按复合年增长计算。",fields:[number("起始值"),number("期末值"),number("时间跨度","年","1")],calc:cagrRows},
+ weighted:{title:"加权平均",hint:"每行：数值、权重；不含表头，权重无需合计为1。",fields:[paste("数值 / 权重","10\t100\n20\t200")],calc:weightedRows},
+ goal:{title:"目标反推",hint:"固定一个分子或分母，反推达到目标比率所需的另一项；整数模式分子向上、分母向下取整。",fields:[choice("反推方向",[["numerator","固定分母，反推分子"],["denominator","固定分子，反推分母"]]),number("当前分子"),number("当前分母"),number("目标比率","%"),choice("取整方式",[["decimal","保留小数"],["integer","按整数"]])],calc:goalRows},
+ roi:{title:"ROI 投入产出比",hint:"ROI = 收益 ÷ 投入。增量 ROI 请填实验测算的增量收益与实际补贴成本，不使用全量收益。",fields:[number("收益（或增量收益）"),number("投入（或实际补贴成本）")],calc:roiRows},
+ margin:{title:"毛利率 / 净利率",hint:"净利仅按所填成本和其他费用计算；税费若适用须自行计入。",fields:[number("收入"),number("直接成本"),number("其他成本及费用","","0")],calc:marginRows},
+ tgi:{title:"TGI 指数",hint:"TGI = 样本占比 ÷ 基准占比 × 100；100 为基准。QC 与转化率仍可使用占比工具。",fields:[number("样本特征人数"),number("样本总人数"),number("基准特征人数"),number("基准总人数")],calc:tgiRows},
+ funnel:{title:"漏斗转化",hint:"每行：阶段、人数；同批用户、按漏斗顺序、不含表头。",fields:[paste("阶段 / 人数","曝光\t10000\n详情\t5000\n下单\t1000")],calc:funnelRows},
+ chain:{title:"乘法链贡献拆解",hint:"每行：因子、对比值、当前值，最多8因子。Shapley 平均分配交互项；百分比模式输入100代表100%，混合量级请用普通数值模式（比例写成小数）。",fields:[choice("因子/结果单位",[["percent","百分比（贡献 pp）"],["number","普通数值"]]),paste("因子 / 对比 / 当前","流量QC\t45\t48\n转化QC\t120\t122\n单间夜QC\t95\t96")],calc:chainRows},
+ structure:{title:"值影响 / 结构影响",hint:"每行：组名、对比分子、对比分母、当前分子、当前分母；总体从分子分母重算，中点法分解。缺失组借对侧比率，变化计入结构影响。",fields:[paste("分组分子分母","新客\t100\t1000\t150\t1200\n老客\t200\t1000\t240\t1100")],calc:structureRows},
+ ratio:{title:"分子 / 分母贡献",hint:"分子与分母变化按两种顺序平均（Shapley），两项贡献加总等于整体波动。",fields:[choice("比率单位",[["percent","百分比（贡献 pp）"],["number","普通数值"]]),number("对比分子"),number("对比分母"),number("当前分子"),number("当前分母")],calc:ratioRows},
+ ab:{title:"AB 转化率显著性",hint:"独立随机实验、双侧检验；大样本两比例Z，小样本Fisher精确检验。差值CI为Newcombe-Wilson。未做多重检验校正或序贯检验。",fields:[number("实验组转化人数"),number("实验组样本量"),number("对照组转化人数"),number("对照组样本量"),alphaChoice()],calc:abRows},
+ abmean:{title:"AB 均值显著性",hint:"独立两组 Welch t 检验，输入样本标准差（非标准误）；小样本需近似正态，未做多重检验校正。",fields:[number("实验组样本量"),number("实验组均值"),number("实验组样本标准差"),number("对照组样本量"),number("对照组均值"),number("对照组样本标准差"),alphaChoice()],calc:abMeanRows},
+ sample:{title:"AB 样本量 / MDE",hint:"两组等量、独立、双侧正态近似，检测正向转化率提升；不适用序贯、聚类或多组校正。",fields:[choice("计算方式",[["sample","所需样本量"],["mde","反推 MDE"]]),number("基准转化率","%"),number("目标绝对提升","pp"),number("每组样本量"),alphaChoice(),choice("统计功效",[["0.8","80%"],["0.9","90%"],["0.95","95%"]])],calc:sampleRows},
+ stats:{title:"描述统计 / 异常值",hint:"粘贴数值，支持换行、逗号和空格；分位数线性插值。3σ 使用总体标准差；IQR 为1.5倍四分位距，仅为异常筛查。",fields:[paste("数据列","10\n12\n13\n15\n100"),choice("异常值口径",[["iqr","1.5 × IQR"],["sigma","3σ"]])],calc:statsRows},
+ correlation:{title:"相关性 / 线性回归",hint:"每行：X、Y，不含表头；计算 Pearson r 与带截距的一元线性回归，相关不等于因果。",fields:[paste("X / Y","1\t2\n2\t4\n3\t6")],calc:correlationRows}
+};
+function renderProSupplement(key,values){toolSupplement.replaceChildren();if(!values)return;const v=values;switch(key){
+ case "funnel":renderAnalysisTable("漏斗明细",["阶段","人数","阶段转化率","整体转化率","流失量"],funnelTable(v[0]));break;
+ case "chain":renderAnalysisTable("核心贡献拆解 · "+chainRows(v)[1][1]+"（"+chainRows(v)[0][1]+"）",["指标","当前值","对比值","波动",v[0]==="percent"?"贡献(pp)":"贡献值","贡献占比"],chainTable(v));break;
+ case "structure":renderAnalysisTable("核心贡献拆解 · "+structureRows(v)[1][1]+"（"+structureRows(v)[0][1]+"）",["指标","当前值","对比值","波动","值贡献(pp)","结构贡献(pp)","贡献(pp)","贡献占比","当前权重","对比权重"],structureTable(v[0]));break;
+ case "ratio":renderAnalysisTable("核心贡献拆解 · "+ratioRows(v)[1][1]+"（"+ratioRows(v)[0][1]+"）",["指标","当前值","对比值","波动",v[0]==="percent"?"贡献(pp)":"贡献值","贡献占比"],ratioTable(v));break;
+ case "stats":{const r=statsData(v);if(r.outliers.length)renderAnalysisTable("异常值明细",["序号","数值"],r.outliers.map((x,i)=>[i+1,formatNumber(x)]));break;}
+}}
+const proDetailKeys=["funnel","chain","structure","ratio","stats"];
+
 const extraConfig={
+ ...proConfigs,
  metric:{title:"同比 / 环比",hint:"绝对变化 = 本期 − 对比期；相对变化 = 绝对变化 ÷ 对比期。百分比指标的绝对变化使用 pp。",fields:[choice("对比方式",[["mom","环比"],["yoy","同比"],["normal","普通对比"]]),number("本期","%",""),number("上期","%",""),choice("指标类型",[["percent","百分比 %"],["number","普通数值"],["currency","金额 元"]])],calc:([mode,a,b,type])=>{const d=a-b,rel=b===0?null:d/b*100,abs=type==="percent"?signed(d,"pp"):type==="currency"?signed(d," 元"):((d>0?"+":"")+formatNumber(d));return [["绝对变化",abs],["相对变化",rel===null?"无法计算（对比期为 0）":signed(rel,"%")],["结果描述",modeNames[mode]+(d===0?"持平":d>0?"提升 ":"下降 ")+(d===0?"":abs.replace(/^[+-]/,""))+(rel===null?"；对比期为 0":"，相对变化 "+signed(rel,"%"))]];}},
  workdays:{title:"工作日计算",hint:"含首尾。中国大陆 2026–2027 年官方放假及补班日已内置；其他年份请选择普通周一至周五。",fields:[date("开始日期"),date("结束日期"),choice("工作日口径",[["official","中国大陆官方调休"],["weekdays","周一至周五"]])],calc:([a,b,mode="official"])=>{if(mode==="weekdays"){const r=weekdayRange(a,b);return [["工作日",r.weekdays+" 天"],["周末",r.weekends+" 天"],["总天数（含首尾）",r.total+" 天"]];}const r=officialWorkdayRange(a,b);return [["工作日",r.work+" 天"],["休息日",r.holidays+r.weekends+" 天"],["官方假期（含周末）",r.holidays+" 天"],["普通周末",r.weekends+" 天"],["调休补班（已计入工作日）",r.makeup+" 天"],["总天数（含首尾）",r.total+" 天"]];}},
  lunar:{title:"公历 / 农历转换",hint:"支持公历 1900-01-31 至 2100-12-31；生肖与农历年干支以春节为界，日干支按民用日历，不是八字排盘。",fields:[choice("转换方向",[["solar","公历 → 农历"],["lunar","农历 → 公历"]]),date("公历日期"),number("农历年份","年",()=>String(new Date().getFullYear())),choice("农历月份",lunarMonthNames.map((m,i)=>[String(i+1),m+"月"])),choice("农历日期",Array.from({length:30},(_,i)=>[String(i+1),lunarDayName(i+1)])),choice("是否闰月",[["no","非闰月"],["yes","闰月"]])],calc:lunarCalendarRows},
@@ -1536,7 +1615,7 @@ function openExtra(key,values,profileId=null){
         const onFieldChange=()=>{
             if(inp.value===lastInputValue)return;
             lastInputValue=inp.value;
-            if(key==="exchange"&&i<2){resetFx();const r=fxInputs()[3];r.value="";renderToolNumber(r);}if(key==="position")updatePositionFields();
+            if(key==="exchange"&&i<2){resetFx();const r=fxInputs()[3];r.value="";renderToolNumber(r);}if(key==="position")updatePositionFields();if(key==="sample")updateSampleFields();
             if(key==="metric")updateMetricFields();if(key==="countdown")updateCountdownFields();if(key==="lunar")updateLunarFields();if(key==="prepayment")updatePrepaymentFields();calcExtra();
         };
         inp.addEventListener("input",onFieldChange);
@@ -1546,7 +1625,7 @@ function openExtra(key,values,profileId=null){
         if(field.type==="number")row.addEventListener("click",e=>{if(!inp.contains(e.target))focusToolInput(inp);});
     });
     if(key==="life"){const nameRow=extraFields.querySelector('[data-field="2"]')?.closest(".sheet-row");if(nameRow)extraFields.prepend(nameRow);}
-    if(key==="metric")updateMetricFields();if(key==="position")updatePositionFields();
+    if(key==="metric")updateMetricFields();if(key==="position")updatePositionFields();if(key==="sample")updateSampleFields();
     if(key==="countdown")updateCountdownFields();if(key==="lunar")updateLunarFields();if(key==="prepayment")updatePrepaymentFields();
     if(!extraDialog.open){extraDialog.showModal();focusPanel(extraDialog);}
     extraDialog.querySelector(".sheet-body").scrollTop=0;calcExtra();
@@ -1618,7 +1697,7 @@ for(const target of [sheetHandle,sheetHead]){
 sheetHandle.addEventListener("click",()=>{if(!suppressHandleClick)closeToolSheet();suppressHandleClick=false;});
 extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")){releaseNativeEditor(extraDialog);if(activeToolInput)closeToolKeyboard();}});
 
-document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);if(activeExtra==="formulaLibrary"){await saveFormulaCalculation();return;}const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){persistCountdown(r);return;}if(activeExtra==="life"){persistLifeResult(r);return;}await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+(activeExtra==="irr"?parseCashFlows(r.values[1]).length+" 笔现金流 · "+irrPeriods[r.values[0]][1]+"度":r.values.join(" / ")),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch(e){extraStatus.textContent=activeExtra==="life"?e.message:"历史保存失败";}};
+document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);if(activeExtra==="formulaLibrary"){await saveFormulaCalculation();return;}const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){persistCountdown(r);return;}if(activeExtra==="life"){persistLifeResult(r);return;}await addHistory({type:"extra",expression:extraConfig[activeExtra].title+"："+(activeExtra==="irr"?parseCashFlows(r.values[1]).length+" 笔现金流 · "+irrPeriods[r.values[0]][1]+"度":(extraConfig[activeExtra].fields.some(f=>f.type==="textarea")?"已保存输入数据 · "+r.values.filter(x=>typeof x==="string").map(x=>x.split(/\r?\n/).length).reduce((a,b)=>Math.max(a,b),1)+" 行":r.values.join(" / "))),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}});extraStatus.textContent="已保存";}catch(e){extraStatus.textContent=activeExtra==="life"?e.message:"历史保存失败";}};
 document.getElementById("extraCopy").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
 
 /* Measure the real standalone layout viewport; safe-area padding is handled by CSS. */
@@ -1697,7 +1776,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.15.3 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.16.3 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -1844,9 +1923,10 @@ function renderLifeVisuals(values){
     renderMilestones();milestones.append(list,uiEl("div","detail-note","日期按出生后完整自然日或公历周年计算，仅用于记录时间，不是医学发育标准。"));toolSupplement.append(grid,milestones);
 }
 function renderToolSupplement(values){
-    toolSupplement.hidden=!["countdown","life","loan","prepayment","exchange","grid"].includes(activeExtra);
+    toolSupplement.hidden=!["countdown","life","loan","prepayment","exchange","grid",...proDetailKeys].includes(activeExtra);
     if(toolSupplement.hidden)return;
     if(activeExtra==="exchange"){renderFxSupplement();return;}
+    if(proDetailKeys.includes(activeExtra)){renderProSupplement(activeExtra,values);return;}
     if(activeExtra==="grid"){toolSupplement.replaceChildren();if(values)renderAnalysisTable("网格交易明细",["买入价","卖出价","买入资金","净收益","收益率"],gridData(values).map(r=>[formatNumber(r.buy),formatNumber(r.sell),money(r.cost),money(r.net),pct(r.net/r.cost*100)]));return;}
     if(activeExtra==="loan"||activeExtra==="prepayment"){renderLoanSchedule(values);return;}
     if(activeExtra==="life"){
@@ -2186,7 +2266,7 @@ for(const [id,key,fn] of [["formulaBack","back",openFormulaList],["formulaEdit",
 let formulaViewportFrame=0;
 function syncFormulaViewport(){
     const panel=extraDialog,v=window.visualViewport;
-    if(!panel.open||!(panel.classList.contains("formula-editor-view")||activeExtra==="irr")||!matchMedia("(max-width:767px)").matches)return;
+    if(!panel.open||!(panel.classList.contains("formula-editor-view")||!!extraFields.querySelector("textarea"))||!matchMedia("(max-width:767px)").matches)return;
     const active=document.activeElement,editing=panel.contains(active)&&active.matches(".formula-editor-input,#extraFields textarea");
     const layoutHeight=window.innerHeight,visibleHeight=Math.floor(v?.height||layoutHeight),offset=Math.max(0,v?.offsetTop||0);
     const safe=parseFloat(getComputedStyle(document.querySelector(".mobile-calculator")).paddingTop)||0;
@@ -2218,7 +2298,7 @@ const historyCategoryNames={basic:"基础 / 科学",metric:"指标计算",date:"
 function classifyHistory(item){
     if(item.type==="basic")return "basic";if(item.type==="metric")return "metric";
     const k=item.metadata?.key;
-    if(["metric","gap","share"].includes(k))return "metric";
+    if(["metric","gap","share",...Object.keys(proConfigs)].includes(k))return "metric";
     if(["dateadd","datediff","year","age","countdown","life","workdays","timediff","lunar"].includes(k))return "date";
     if(["loan","prepayment","reverse","irr","discount","discountReverse","deposit","shopping","unitprice","position","breakeven","grid","investment"].includes(k))return "finance";
     if(["splitbill","fuel","electric"].includes(k))return "daily";
@@ -2320,7 +2400,7 @@ document.getElementById("exportHistoryCsv").onclick=()=>{
 const BACKUP_KEYS=["calclab-decimals","calclab-history-size","calclab-grouping","calclab-angle-mode","calclab-memory","calclab-last-answer","calclab-countdowns","calclab-life-profiles","calclab-life-selected","calclab-life-profile","calclab-tool-prefs","calclab-formula-library"];
 const BACKUP_MAX=8*1024*1024;
 function backupSettings(){return Object.fromEntries(BACKUP_KEYS.map(k=>[k,localStorage.getItem(k)]));}
-async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.15.3",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
+async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.16.3",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
 function safeBackupTree(x,depth=0){
     if(depth>24)throw Error("备份嵌套层级过深");
     if(x===null||typeof x==="boolean")return;
