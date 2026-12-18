@@ -68,6 +68,7 @@ async function test(engine, name) {
       assert.ok(await menu.locator('[data-menu-extra="custom"]').isVisible());
       assert.equal(await page.locator('[data-menu-extra="custom"]').evaluate(e=>getComputedStyle(e).outlineStyle),"none","default focus ring");
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
+      assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       assert.equal(await page.locator(".settings-version").count(),0);
       assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0.14.3/);
       assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
@@ -77,7 +78,6 @@ async function test(engine, name) {
       await page.locator("#displayPreferences summary").click();
       assert.equal(await page.locator("#groupingSetting").isVisible(),false);
       assert.ok(await page.locator("#closeSettingsBtn svg").evaluate(e=>{const a=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<1;}),"settings close icon not centered");
-      assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       await page.locator("#closeSettingsBtn").click();assert.ok(!(await page.evaluate(()=>anyOverlayOpen())));
       const centered=await page.locator(".keypad .number-key .key-glyph").evaluateAll(es=>es.every(e=>{const a=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<2;}));
       assert.ok(centered,"key glyph not centered");
