@@ -70,7 +70,7 @@ async function test(engine, name) {
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       assert.equal(await page.locator(".settings-version").count(),0);
-      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.16\.3/);
+      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.16\.4/);
       assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
       assert.equal(await page.locator("#displayPreferences").evaluate(e=>e.open),false);
       await page.locator("#displayPreferences summary").click();
@@ -572,7 +572,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.16\.3/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.16\.4/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());
@@ -798,6 +798,38 @@ async function test(engine, name) {
         await page.evaluate(()=>openExtra("sample",["sample",10,2,4000,"0.05","0.8"]));
         assert.match(await page.locator("#extraResult").innerText(),/每组所需样本量/);
         await page.locator('#extraFields [data-field="0"]').selectOption("mde");assert.match(await page.locator("#extraResult").innerText(),/最小可检测绝对提升/);
+        await page.locator(".sheet-handle").click();
+      }
+      // V0.16.4 — original roadmap gaps, timezone DST, AA and contribution details.
+      const v164=await page.evaluate(()=>{
+        const near=(a,b,e=1e-8)=>Math.abs(a-b)<e,throws=f=>{try{f();return false;}catch{return true;}};
+        const sale=multiDiscountData([100,3,2,1,50,0,10]),gift=multiDiscountData([100,2,2,0,100,1,0]),all=multiDiscountData([100,2,2,1,50,0,1000]),shop=shoppingComparison("半价,150,2\n买赠,200,3");
+        const early=localToEpoch("2024-11-03","01:30","America/New_York","early"),late=localToEpoch("2024-11-03","01:30","America/New_York","late");
+        const zone=zoneConvertRows(["2026-12-20","12:00","Asia/Shanghai","America/New_York","early"]),dst=zonedDurationRows(["2024-03-10","01:30","America/New_York","early","2024-03-10","03:30","America/New_York","early"]);
+        const metrics=metricBatchData(["auto","流量QC\t45%\t48%\n收益差\t-1.2pp\t-0.8pp\nDAU\t1,000\t1,200"]),chain=chainData(["number","A,45%,48%\nB,2,3"]),aa=aaData(["C,100,1000\nD,110,1000\nE,150,1000","0.05"]),inc=incrementRows([1000,500,120,50,3000,1250,250]),detail=contributionDetail("structure",["新客,100,1000,150,1200\n老客,200,1000,240,1100","12月","11月"]);
+        return {sale:sale.paid===240&&sale.unit===80&&gift.totalQty===3&&near(gift.unit,200/3)&&all.paid===0,shop:shop.names[0]==="买赠",badSale:throws(()=>multiDiscountData([10,2,2,3,50,0,0])),zone:zone[0][1]==="2026-12-19 23:00",gap:throws(()=>localToEpoch("2024-03-10","02:30","America/New_York")),overlap:early.ambiguous&&late.ambiguous&&late.epoch-early.epoch===3600000,dst:dst[0][1]==="1 小时 0 分",halfHour:zoneConvertRows(["2026-12-20","12:00","Asia/Shanghai","Asia/Kolkata","early"])[0][1]==="2026-12-20 09:30",invalidDuration:throws(()=>zonedDurationRows(["2026-12-21","12:00","UTC","early","2026-12-20","12:00","UTC","early"])),metrics:metrics[0].d===3&&near(metrics[1].d,.4)&&metrics[1].rel===null&&metrics[2].d===200,units:throws(()=>metricBatchData(["auto","a,1%,2pp"]))&&throws(()=>chainData(["number","a,1pp,2pp"])),chain:near(chain.cur,1.44)&&near(chain.delta,chain.effects.reduce((a,b)=>a+b,0)),aa:aa.flag===2&&aa.pairs.every(r=>r.adjusted>=r.pv)&&near(aa.pairs[1].adjusted,.002170,1e-5),increment:inc[0][1]==="20"&&inc.at(-1)[1]==="2 倍",periods:detail.title.includes("12月")&&detail.title.includes("11月")&&detail.headers[4]==="贡献(pp)"&&detail.headers[5]==="贡献占比",legacy:contributionDetail("chain",["percent","流量,45,48"]).title.includes("当前周期")};
+      });
+      assert.ok(Object.values(v164).every(Boolean),JSON.stringify(v164));
+      if(width===390||width===1280){
+        await page.evaluate(()=>openExtra("timezone",["2024-11-03","01:30","America/New_York","UTC","early"]));
+        assert.match(await page.locator("#extraResult").innerText(),/2024-11-03 05:30/);
+        await page.locator('#extraFields [data-field="4"]').selectOption("late");assert.match(await page.locator("#extraResult").innerText(),/2024-11-03 06:30/);
+        await page.locator(".sheet-handle").click();
+        await page.evaluate(()=>openExtra("chain",["percent","小,100,101\n大,100,120","2026-12","2026-11"]));
+        assert.match(await page.locator(".analysis-head strong").innerText(),/2026-12.*2026-11/);
+        assert.equal(await page.locator(".contribution-chart-row").count(),2);
+        await page.getByLabel("贡献明细排序").selectOption("abs");
+        assert.equal(await page.locator(".schedule-table tbody tr").first().locator("td").first().innerText(),"大");
+        assert.equal(await page.getByRole("button",{name:"复制表格"}).count(),1);
+        await page.locator(".sheet-handle").click();
+        await page.evaluate(()=>openExtra("metricBatch",["auto","流量QC\t45%\t48%\n收益差\t-1.2pp\t-0.8pp"]));
+        assert.equal(await page.locator(".schedule-table tbody tr").count(),2);
+        assert.match(await page.locator(".schedule-table tbody").innerText(),/\+3\.00pp/);
+        await page.locator(".sheet-handle").click();
+        await page.evaluate(()=>openExtra("aa",["C,100,1000\nD,110,1000\nE,150,1000","0.05"]));
+        assert.equal(await page.locator(".schedule-table tbody tr").count(),3);assert.match(await page.locator("#extraResult").innerText(),/2 \/ 3 对/);
+        await page.locator(".sheet-handle").click();
+        await page.evaluate(()=>openExtra("multiDiscount",[100,3,2,1,50,0,10]));assert.match(await page.locator("#extraResult").innerText(),/240\.00 元/);
         await page.locator(".sheet-handle").click();
       }
       assert.deepEqual(errors,[]);
