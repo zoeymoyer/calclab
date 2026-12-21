@@ -18,6 +18,14 @@ async function test(engine, name) {
       const functionButton=page.locator("#openFunctionMenu"), menu=page.locator("#functionMenu");
       const fx=page.locator('[data-action="science"]');
       const press=async(selector)=>{const el=page.locator(selector);await el.scrollIntoViewIfNeeded();if(mobile){const b=await el.boundingBox();assert.ok(b);await page.touchscreen.tap(b.x+b.width/2,b.y+b.height/2);}else await el.click();};
+      const assertSheetActions=async(ids)=>{
+        const visible=await page.evaluate(()=>[...document.querySelectorAll(".sheet-head button")].filter(e=>!e.hidden).map(e=>e.id));
+        assert.deepEqual(visible,ids);
+        const layout=await page.evaluate(()=>[...document.querySelectorAll(".sheet-head h2,.sheet-head button:not([hidden])")].map(e=>{const r=e.getBoundingClientRect();return {id:e.id,left:r.left,right:r.right,mid:r.top+r.height/2,width:r.width,svg:e.querySelector("svg")!==null,label:e.getAttribute("aria-label"),text:e.textContent,css:getComputedStyle(e).whiteSpace};}));
+        assert.ok(layout.every((e,i)=>Math.abs(e.mid-layout[0].mid)<1.5&&(i===0||e.left>=layout[i-1].right-1)&&e.right<=width+1),"tool header must stay on a single row");
+        for(const item of layout.filter(e=>e.id!=="extraTitle"))assert.ok(item.svg&&item.label&&item.width>=36&&!item.text,"action icon is missing or inaccessible");
+        assert.equal(layout.find(e=>e.id==="extraTitle").css,"nowrap");
+      };
       const toggleScience=async()=>{await press("#scienceToggle");assert.ok(!(await menu.isVisible()));};
       if(mobile){
         await page.addStyleTag({content:":root{--test-safe-top:59px;--test-safe-bottom:34px;--test-bottom-gap:8px}"});
@@ -70,7 +78,7 @@ async function test(engine, name) {
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       assert.equal(await page.locator(".settings-version").count(),0);
-      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.17\.0/);
+      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.17\.0\.1/);
       assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
       assert.equal(await page.locator("#displayPreferences").evaluate(e=>e.open),false);
       await page.locator("#displayPreferences summary").click();
@@ -280,7 +288,7 @@ async function test(engine, name) {
         await page.evaluate(f=>openFormulaRun(f),saved);
         assert.match(await page.locator("#extraResult").innerText(),/[-−]3\.6pp/);
         assert.match(await page.locator("#extraResult").innerText(),/[-−]7\.2pp/);
-        await page.locator("#extraMore").click();await page.locator("#extraSave").click();
+        await page.locator("#extraSave").click();
         await page.waitForFunction(async()=> (await getHistory()).some(x=>x.metadata?.key==="formulaLibrary"&&x.metadata.outputs.length===3));
         await page.locator(".formula-history-pick").first().click();await page.locator(".formula-history-item").first().waitFor({state:"visible"});
         assert.ok(await page.locator(".formula-history-item").count()>=3);
@@ -295,7 +303,12 @@ async function test(engine, name) {
         const card=page.locator('[data-formula-id="'+saved.id+'"]');
         await card.locator(".formula-summary").first().click();
         assert.equal(await page.locator("#extraTitle").innerText(),"QC 测试");
+        await assertSheetActions(["formulaBack","formulaEdit","extraSave","extraCopy"]);
+        await page.evaluate(()=>{const original=formulaRun;openFormulaRun({...original,name:"非常长的自定义公式名称用于检查顶部操作图标对齐"});});
+        await assertSheetActions(["formulaBack","formulaEdit","extraSave","extraCopy"]);
+        await page.evaluate(()=>openFormulaRun(readFormulaLibrary().find(x=>x.id===formulaRun.id)));
         await page.locator("#formulaEdit").click();
+        await assertSheetActions(["formulaBack","formulaSave"]);
         assert.ok(await page.locator("#formulaBack").isVisible());
         assert.ok(await page.evaluate(()=>[...document.querySelectorAll("label.formula-editor-row")].every(row=>{
           const a=row.querySelector("span").getBoundingClientRect(),b=row.querySelector("input").getBoundingClientRect(),r=row.getBoundingClientRect();
@@ -358,16 +371,17 @@ async function test(engine, name) {
       for(const k of ["3","0"])await page.locator('[data-tool-key="'+k+'"]').click();
       assert.equal(await page.locator('[data-unit="f"]').innerText(),"86");
       assert.equal(await page.locator('[data-unit="k"]').innerText(),"303.15");
-      await page.locator("#extraMore").click();assert.ok(await page.evaluate(()=>sheetMoreMenu.matches(":popover-open")));assert.ok(await page.locator("#sheetMoreMenu").isVisible());
-      assert.equal(await page.locator("#extraSave").evaluate(e=>getComputedStyle(e).outlineStyle),"none","more menu default focus ring");
-      const outsideField=page.locator('[data-unit="c"]'),fieldBox=await outsideField.boundingBox(),moreBox=await page.locator("#sheetMoreMenu").boundingBox();
-      const outsideY=fieldBox.y+fieldBox.height/2;
-      // Close from the left side of the tool, outside the top-layer menu even on short phones.
-      const titleBox=await page.locator("#extraTitle").boundingBox();
-      assert.ok(titleBox.x<moreBox.x||titleBox.y<moreBox.y);
-      await page.mouse.click(titleBox.x+5,titleBox.y+titleBox.height/2);
-      assert.ok(!(await page.locator("#sheetMoreMenu").isVisible()));assert.ok(await page.locator("#extraDialog").isVisible());
-      await page.locator("#extraMore").click();await page.locator("#extraMore").click();
+      // Direct icon actions: no second tap, no hidden menu; both remain aligned with the tool title.
+      await assertSheetActions(["extraSave","extraCopy"]);
+      await page.evaluate(()=>{window.__originalClipboard=Object.getOwnPropertyDescriptor(navigator,"clipboard");Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.__actionCopied=text;}}});});
+      await press("#extraCopy");
+      assert.ok(await page.evaluate(()=>window.__actionCopied.includes("86")));
+      assert.equal(await page.locator("#extraStatus").innerText(),"已复制");
+      await page.evaluate(()=>{if(window.__originalClipboard)Object.defineProperty(navigator,"clipboard",window.__originalClipboard);else delete navigator.clipboard;delete window.__actionCopied;});
+      assert.ok(await page.locator("#extraDialog").isVisible());
+      assert.equal(await page.locator("#extraMore,#sheetMoreMenu").count(),0);
+      // Every built-in calculation uses the same one-line header, including long names.
+      await page.evaluate(()=>{const prefs=readToolPrefs();try{for(const key of Object.keys(extraConfig)){openExtra(key);const title=extraTitle.getBoundingClientRect(),save=extraSave.getBoundingClientRect(),copy=extraCopy.getBoundingClientRect();if(extraSave.hidden||extraCopy.hidden||Math.abs(title.y+title.height/2-save.y-save.height/2)>1||title.right>save.left||save.right>copy.left||copy.right>innerWidth)throw Error("Tool header misaligned: "+key);}}finally{localWrite(TOOL_PREFS_KEY,prefs);renderToolQuickAccess();}});
       await page.locator(".sheet-handle").click();
       assert.ok(!(await page.evaluate(()=>anyOverlayOpen())));
       if(width===390){
@@ -572,7 +586,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.17\.0/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.17\.0\.1/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());
@@ -726,7 +740,7 @@ async function test(engine, name) {
         await page.locator('[data-tool-key="3"]').click();
         await page.locator('[data-tool-key="完成"]').click();
         assert.match(await page.locator("#extraResult").innerText(),/33\.34 元/);
-        await page.locator("#extraMore").click();await page.locator("#extraSave").click();
+        await page.locator("#extraSave").click();
         await page.waitForFunction(()=>document.getElementById("extraStatus").textContent==="已保存");
         const saved=await page.evaluate(async()=>{const h=(await getHistory()).find(x=>x.metadata?.key==="splitbill");return {category:classifyHistory(h),values:h.metadata.values,found:readToolPrefs().recent.includes("splitbill")};});
         assert.deepEqual(saved,{category:"daily",values:[100,3],found:true});
@@ -753,7 +767,7 @@ async function test(engine, name) {
         await input.fill("-10000\n11000");await page.locator('#extraFields [data-field="0"]').selectOption("annual");
         assert.match(await page.locator("#extraResult").innerText(),/10\.00%/);
         await input.fill("-10000\n20000\n-11000");assert.match(await page.locator("#extraResult").innerText(),/多解/);
-        await input.fill("-10000\n11000");await page.locator("#extraMore").click();await page.locator("#extraSave").click();
+        await input.fill("-10000\n11000");await page.locator("#extraSave").click();
         await page.waitForFunction(()=>document.getElementById("extraStatus").textContent==="已保存");
         const stored=await page.evaluate(async()=>{const h=(await getHistory()).find(x=>x.metadata?.key==="irr");return {category:classifyHistory(h),values:h.metadata.values,expression:h.expression};});
         assert.equal(stored.category,"finance");assert.deepEqual(stored.values,["annual","-10000\n11000"]);assert.match(stored.expression,/2 笔现金流/);
@@ -790,7 +804,7 @@ async function test(engine, name) {
       if(width===390){
         await page.evaluate(()=>openExtra("chain",["percent","流量,45,48\n转化,120,122\n单间夜,95,96"]));
         assert.equal(await page.locator(".schedule-table tbody tr").count(),3);assert.match(await page.locator("#extraResult").innerText(),/整体波动/);
-        await page.locator("#extraMore").click();await page.locator("#extraSave").click();
+        await page.locator("#extraSave").click();
         await page.waitForFunction(()=>document.getElementById("extraStatus").textContent==="已保存");
         const saved=await page.evaluate(async()=>{const x=(await getHistory()).find(x=>x.metadata?.key==="chain");return [classifyHistory(x),x.metadata.values];});
         assert.equal(saved[0],"metric");assert.equal(saved[1][1],"流量,45,48\n转化,120,122\n单间夜,95,96");
@@ -853,7 +867,7 @@ async function test(engine, name) {
         await page.locator('#extraFields [data-field="5"]').selectOption("2");
         assert.match(await page.locator(".schedule-table tbody").innerText(),/13\.64%/);
         assert.match(await page.locator("#extraResult").innerText(),/3 \/ 0 行/);
-        await page.locator("#extraMore").click();await page.locator("#extraSave").click();
+        await page.locator("#extraSave").click();
         await page.waitForFunction(()=>document.getElementById("extraStatus").textContent==="已保存");
         const saved=await page.evaluate(async()=>{const x=(await getHistory()).find(x=>x.metadata?.key==="batch");return [classifyHistory(x),x.metadata.values];});
         assert.equal(saved[0],"metric");assert.equal(saved[1][3],"growth");assert.equal(saved[1][4],"1");assert.equal(saved[1][5],"2");

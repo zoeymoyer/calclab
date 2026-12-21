@@ -1,7 +1,7 @@
 /* V0.14.3: browser-owned top layer and focus. No shadow overlay stack. */
 const motionAllowed=()=>!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const supportsPopover=typeof HTMLElement.prototype.showPopover==="function";
-const popupIds=["functionMenu","sheetMoreMenu","calcContext"];
+const popupIds=["functionMenu","calcContext"];
 // The first focus target is neutral, not a destructive action or an editable field.
 function focusPanel(panel){panel.querySelector(":scope > .panel-focus")?.focus({preventScroll:true});}
 document.documentElement.dataset.inputMode="pointer";
@@ -20,7 +20,6 @@ function closeToolSheet(){
     if(!panel.open)return;
     releaseNativeEditor(panel);
     focusPanel(panel);
-    setSheetMore(false);
     panel.close();
     queueViewportSync();
 }
@@ -59,7 +58,7 @@ document.addEventListener("pointerdown",e=>{
     dismissTap=null;
     const id=[...popupIds].reverse().find(id=>isPopupOpen(document.getElementById(id)));
     if(!id)return;
-    const panel=document.getElementById(id),trigger=id==="calcContext"?null:document.getElementById(id==="functionMenu"?"openFunctionMenu":"extraMore");
+    const panel=document.getElementById(id),trigger=id==="calcContext"?null:document.getElementById("openFunctionMenu");
     const path=e.composedPath();
     if(!path.includes(panel)&&!path.includes(trigger)){
         dismissTap={panel,trigger};e.preventDefault();
@@ -1717,25 +1716,12 @@ function focusToolInput(inp){
     }
     requestAnimationFrame(()=>keepToolRowVisible(inp));
 }
-const unitTabs=document.getElementById("unitTabs"),sheetMoreMenu=document.getElementById("sheetMoreMenu"),extraMore=document.getElementById("extraMore");
+const unitTabs=document.getElementById("unitTabs"),extraSave=document.getElementById("extraSave"),extraCopy=document.getElementById("extraCopy");
 let unitKind="length",unitSource="km",unitRaw="1";
 const unitSessions=new Map();
 
-function positionMoreMenu(){
-    releaseNativeEditor(extraDialog);
-    const r=extraMore.getBoundingClientRect();
-    sheetMoreMenu.style.setProperty("--more-right",Math.max(8,innerWidth-r.right)+"px");
-    sheetMoreMenu.style.setProperty("--more-top",Math.max(8,r.bottom+7)+"px");
-}
-function setSheetMore(open){
-    if(open){positionMoreMenu();openPopup(sheetMoreMenu,extraMore);}
-    else closePopup(sheetMoreMenu);
-    if(!supportsPopover)extraMore.setAttribute("aria-expanded",String(isPopupOpen(sheetMoreMenu)));
-}
-bindPopup(sheetMoreMenu,extraMore,positionMoreMenu);
 extraDialog.addEventListener("cancel",e=>{
-    if(isPopupOpen(sheetMoreMenu)){e.preventDefault();closePopup(sheetMoreMenu);}
-    else if(releaseNativeEditor(extraDialog)){e.preventDefault();queueViewportSync();}
+    if(releaseNativeEditor(extraDialog)){e.preventDefault();queueViewportSync();}
     else if(!toolKeyboard.hidden){e.preventDefault();closeToolKeyboard();}
     else{e.preventDefault();closeToolSheet();}
 });
@@ -1833,9 +1819,9 @@ function openExtra(key,values,profileId=null){
     }
     if(key==="countdown")countdownActiveId=profileId;resetFx(key==="exchange"?values:null);
     if(key==="workdays"&&values?.length===2)values=[...values,"weekdays"];
-    const cfg=extraConfig[key];if(!cfg)return;releaseNativeEditor(extraDialog);activeExtra=key;closeToolKeyboard();setSheetMore(false);document.getElementById("toolSupplement").hidden=true;document.getElementById("toolSupplement").replaceChildren();
+    const cfg=extraConfig[key];if(!cfg)return;releaseNativeEditor(extraDialog);activeExtra=key;closeToolKeyboard();document.getElementById("toolSupplement").hidden=true;document.getElementById("toolSupplement").replaceChildren();
     extraDialog.classList.toggle("unit-sheet",key==="unit");unitTabs.hidden=key!=="unit";
-    document.getElementById("extraTitle").textContent=cfg.title;document.getElementById("extraHint").textContent=cfg.hint;extraFields.replaceChildren();extraStatus.textContent="";
+    document.getElementById("extraTitle").textContent=cfg.title;document.getElementById("extraTitle").title=cfg.title;document.getElementById("extraHint").textContent=cfg.hint;extraFields.replaceChildren();extraStatus.textContent="";
     if(key==="unit"){
         unitSessions.clear();
         unitKind=units[values?.[0]]?values[0]:"length";unitSource=units[unitKind].some(x=>x[0]===values?.[2])?values[2]:units[unitKind][0][0];unitRaw=String(values?.[1]??1);
@@ -1902,13 +1888,12 @@ toolKeyboard.querySelectorAll("[data-tool-key]").forEach(b=>b.addEventListener("
 extraDialog.addEventListener("keydown",e=>{if(!activeToolInput||e.ctrlKey||e.metaKey||e.altKey)return;const key=e.key==="Backspace"?"←":e.key==="Enter"?"完成":e.key==="-"?"+/-":e.key==="Delete"?"C":e.key;if(/^[0-9.]$/.test(key)||["←","完成","+/-","C"].includes(key)){e.preventDefault();toolKey(key);}});
 extraDialog.addEventListener("focusin",e=>{if(isNativeEditor(e.target))extraDialog.classList.add("native-editor-used");});
 extraDialog.addEventListener("focusout",e=>{if(isNativeEditor(e.target))queueViewportSync();});
-extraDialog.addEventListener("close",()=>{if(extraDialog.open)return;resetBatchSession();extraDialog.classList.remove("native-editor-used");releaseNativeEditor(extraDialog);closeToolKeyboard();setSheetMore(false);resetSheetOffset(extraDialog);if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}sheetDrag=null;queueViewportSync();});
+extraDialog.addEventListener("close",()=>{if(extraDialog.open)return;resetBatchSession();extraDialog.classList.remove("native-editor-used");releaseNativeEditor(extraDialog);closeToolKeyboard();resetSheetOffset(extraDialog);if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}sheetDrag=null;queueViewportSync();});
 /* Direct manipulation: no easing while the finger is moving. */
 const sheetHandle=extraDialog.querySelector(".sheet-handle"),sheetHead=extraDialog.querySelector(".sheet-head");
 let sheetDrag=null,suppressHandleClick=false,sheetRestore=null;
 function rubberDistance(d,limit=110){return Math.sign(d)*limit*(1-1/(1+Math.abs(d)*.42/limit));}
 function beginSheetDrag(e){
-    if(extraMore.getAttribute("aria-expanded")==="true")return;
     if(e.currentTarget===sheetHead&&e.target.closest("button"))return;
     if(e.button!==0&&e.pointerType==="mouse")return;
     if(sheetRestore){sheetRestore.cancel();sheetRestore=null;}
@@ -1941,8 +1926,8 @@ for(const target of [sheetHandle,sheetHead]){
 sheetHandle.addEventListener("click",()=>{if(!suppressHandleClick)closeToolSheet();suppressHandleClick=false;});
 extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")){releaseNativeEditor(extraDialog);if(activeToolInput)closeToolKeyboard();}});
 
-document.getElementById("extraSave").onclick=async()=>{setSheetMore(false);if(activeExtra==="formulaLibrary"){await saveFormulaCalculation();return;}const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){persistCountdown(r);return;}if(activeExtra==="life"){persistLifeResult(r);return;}const entry={type:"extra",expression:extraConfig[activeExtra].title+"："+(activeExtra==="batch"?batchModel(r.values).table.rows.length+" 行 · "+batchOperations.find(x=>x[0]===r.values[3])[1]:activeExtra==="irr"?parseCashFlows(r.values[1]).length+" 笔现金流 · "+irrPeriods[r.values[0]][1]+"度":(extraConfig[activeExtra].fields.some(f=>f.type==="textarea")?"已保存输入数据 · "+r.values.filter(x=>typeof x==="string").map(x=>x.split(/\r?\n/).length).reduce((a,b)=>Math.max(a,b),1)+" 行":r.values.join(" / "))),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}};if(entry.metadata.key==="batch")await guardBatchBackup(entry);await addHistory(entry);extraStatus.textContent="已保存";}catch(e){extraStatus.textContent=["life","batch"].includes(activeExtra)?e.message:"历史保存失败";}};
-document.getElementById("extraCopy").onclick=async()=>{setSheetMore(false);const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
+extraSave.onclick=async()=>{releaseNativeEditor(extraDialog);if(activeExtra==="formulaLibrary"){await saveFormulaCalculation();return;}const r=calcExtra();if(!r)return;try{if(activeExtra==="countdown"){persistCountdown(r);return;}if(activeExtra==="life"){persistLifeResult(r);return;}const entry={type:"extra",expression:extraConfig[activeExtra].title+"："+(activeExtra==="batch"?batchModel(r.values).table.rows.length+" 行 · "+batchOperations.find(x=>x[0]===r.values[3])[1]:activeExtra==="irr"?parseCashFlows(r.values[1]).length+" 笔现金流 · "+irrPeriods[r.values[0]][1]+"度":(extraConfig[activeExtra].fields.some(f=>f.type==="textarea")?"已保存输入数据 · "+r.values.filter(x=>typeof x==="string").map(x=>x.split(/\r?\n/).length).reduce((a,b)=>Math.max(a,b),1)+" 行":r.values.join(" / "))),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}};if(entry.metadata.key==="batch")await guardBatchBackup(entry);await addHistory(entry);extraStatus.textContent="已保存";}catch(e){extraStatus.textContent=["life","batch"].includes(activeExtra)?e.message:"历史保存失败";}};
+extraCopy.onclick=async()=>{releaseNativeEditor(extraDialog);const r=calcExtra();if(!r)return;try{await navigator.clipboard.writeText(r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
 
 /* Measure the real standalone layout viewport; safe-area padding is handled by CSS. */
 const appFrame=document.querySelector(".app-shell");
@@ -2020,7 +2005,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.17.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.17.0.1 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -2042,7 +2027,7 @@ const functionScroll=functionMenu.querySelector(".function-scroll");
 const unitSwipeArea=extraDialog.querySelector(".sheet-body");
 let unitSwipe=null,unitSwipeBlockUntil=0;
 unitSwipeArea.addEventListener("touchstart",e=>{
-    if(activeExtra!=="unit"||e.touches.length!==1||extraMore.getAttribute("aria-expanded")==="true"){unitSwipe=null;return;}
+    if(activeExtra!=="unit"||e.touches.length!==1){unitSwipe=null;return;}
     unitSwipe={x:e.touches[0].clientX,y:e.touches[0].clientY,axis:null,dx:0};
 },{passive:true,capture:true});
 unitSwipeArea.addEventListener("touchmove",e=>{
@@ -2259,7 +2244,7 @@ applyDisplayPrefs();
 let bodyHold=null,bodyBlockUntil=0;
 const sheetBody=extraDialog.querySelector(".sheet-body");
 function holdStart(e){
-    if(!extraDialog.open||extraMore.getAttribute("aria-expanded")==="true"||e.target.closest("input,select,textarea,.schedule-viewport,.detail-action,.life-grid-tab,.countdown-delete,.countdown-pin,.countdown-add,.countdown-save,.library-action,.tool-pref-action,.library-icon,.formula-card"))return;
+    if(!extraDialog.open||e.target.closest("input,select,textarea,.schedule-viewport,.detail-action,.life-grid-tab,.countdown-delete,.countdown-pin,.countdown-add,.countdown-save,.library-action,.tool-pref-action,.library-icon,.formula-card"))return;
     const p=e.touches?.[0]||e;if(e.touches&&e.touches.length!==1)return;
     bodyHold={x:p.clientX,y:p.clientY,t:performance.now(),offset:0,dragging:false,cancel:false};
 }
@@ -2330,15 +2315,15 @@ function resetLibraryLayout(){
     extraDialog.classList.remove("library-sheet","formula-editor-view","formula-keyboard-open");
     extraDialog.style.removeProperty("--formula-viewport-top");extraDialog.style.removeProperty("--formula-viewport-height");
     for(const id of ["formulaBack","formulaEdit","formulaSave"])document.getElementById(id).hidden=true;
-    extraMore.hidden=false;libraryResultTitle.hidden=false;extraResult.hidden=false;extraFields.classList.remove("library-content");
+    extraSave.hidden=extraCopy.hidden=false;libraryResultTitle.hidden=false;extraResult.hidden=false;extraFields.classList.remove("library-content");
 }
 function openLibraryPanel(title,view,results=false){
-    releaseNativeEditor(extraDialog);closeToolKeyboard();setSheetMore(false);resetLibraryLayout();
+    releaseNativeEditor(extraDialog);closeToolKeyboard();resetLibraryLayout();
     activeExtra=view==="tools"?"toolManager":"formulaLibrary";formulaView=view;
     extraDialog.classList.add("library-sheet");extraFields.classList.add("library-content");extraDialog.classList.remove("unit-sheet");unitTabs.hidden=true;
-    document.getElementById("extraTitle").textContent=title;document.getElementById("extraHint").textContent="";
+    document.getElementById("extraTitle").textContent=title;document.getElementById("extraTitle").title=title;document.getElementById("extraHint").textContent="";
     extraFields.replaceChildren();extraResult.replaceChildren();extraStatus.textContent="";toolSupplement.hidden=true;toolSupplement.replaceChildren();
-    extraMore.hidden=!results;libraryResultTitle.hidden=!results;extraResult.hidden=!results;
+    extraSave.hidden=extraCopy.hidden=!results;libraryResultTitle.hidden=!results;extraResult.hidden=!results;
     extraDialog.classList.toggle("formula-editor-view",view==="edit");
     document.getElementById("formulaBack").hidden=!["edit","run"].includes(view);
     document.getElementById("formulaEdit").hidden=view!=="run";
@@ -2447,7 +2432,7 @@ function openFormulaRun(template,values){
     f.variables.forEach((v,i)=>{const row=uiEl("div","sheet-row formula-value-row"),control=uiEl("span","sheet-control"),inp=uiButton("","sheet-number",()=>focusToolInput(inp));
         inp.dataset.field=String(i);inp.dataset.formulaValue=String(i);inp.setAttribute("aria-label",v.label);inp.value=String(values?.[i]??v.defaultValue??"");renderToolNumber(inp);
         control.append(inp,uiEl("span","sheet-unit",v.unit),uiButton("历史","library-action formula-history-pick",()=>openFormulaHistory(inp,v),"从历史填入"+v.label));row.append(uiEl("span","sheet-label",v.label),control);group.append(row);row.addEventListener("click",e=>{if(!e.target.closest("button"))focusToolInput(inp);});});
-    extraFields.append(group,uiEl("p","sheet-hint","修改变量实时更新全部结果；右上角可保存本次计算或复制全部结果。"));calculateLibraryFormula();
+    extraFields.append(group,uiEl("p","sheet-hint","修改变量实时更新全部结果。"));calculateLibraryFormula();
 }
 function calculateLibraryFormula(){
     if(!formulaRun)return null;extraResult.replaceChildren();extraStatus.textContent="";
@@ -2494,6 +2479,7 @@ const libraryIconPaths={
     back:'<path d="m15 5-7 7 7 7"/>',
     edit:'<path d="m14 5 5 5M4 20l4.5-1 12-12-3.5-3.5-12 12L4 20Z"/>',
     save:'<path d="m5 12 4 4L19 6"/>',
+    record:'<path d="M5 3h12l4 4v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/>',
     copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
     trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>',
     star:'<path d="m12 3 2.8 5.7 6.3.9-4.5 4.4 1.1 6.2-5.7-3-5.7 3 1.1-6.2-4.5-4.4 6.3-.9Z"/>'
@@ -2507,6 +2493,7 @@ function saveFormulaDraft(){
     catch(e){extraStatus.textContent=e.message;const body=extraDialog.querySelector(".sheet-body");body.scrollTop=body.scrollHeight;}
 }
 for(const [id,key,fn] of [["formulaBack","back",openFormulaList],["formulaEdit","edit",()=>openFormulaEditor(formulaRun)],["formulaSave","save",saveFormulaDraft]]){const b=document.getElementById(id);setLibraryIcon(b,key);b.onclick=fn;}
+setLibraryIcon(extraSave,"record");setLibraryIcon(extraCopy,"copy");
 let formulaViewportFrame=0;
 function syncFormulaViewport(){
     const panel=extraDialog,v=window.visualViewport;
@@ -2645,7 +2632,7 @@ const BACKUP_KEYS=["calclab-decimals","calclab-history-size","calclab-grouping",
 const BACKUP_MAX=8*1024*1024;
 function backupSettings(){return Object.fromEntries(BACKUP_KEYS.map(k=>[k,localStorage.getItem(k)]));}
 async function guardBatchBackup(entry){const backup=await makeBackup();const bytes=new Blob([JSON.stringify(backup),JSON.stringify(entry)]).size;if(bytes>BACKUP_MAX-1024)throw Error("历史备份即将超过8 MB可恢复上限；请先导出表格或整理历史，本次未保存");}
-async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.17.0",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
+async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.17.0.1",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
 function safeBackupTree(x,depth=0){
     if(depth>24)throw Error("备份嵌套层级过深");
     if(x===null||typeof x==="boolean")return;
