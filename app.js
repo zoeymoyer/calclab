@@ -1474,10 +1474,10 @@ const batchExample="目的地\t当前间夜\t对比间夜\t当前CR\t对比CR\n�
 const batchColumnName=i=>i<26?String.fromCharCode(65+i):"A"+String.fromCharCode(65+i-26);
 const batchColumnOptions=[["","请选择列"],...Array.from({length:BATCH_MAX_COLS},(_,i)=>[String(i),batchColumnName(i)])];
 let batchParseCache=null,batchModelCache=null,batchColumnSignature=null;
-function readDelimited(raw,delimiter){
+function readDelimited(raw,delimiter,bounded=true){
     const rows=[];let row=[],field="",quoted=false,afterQuote=false,started=false;
-    const pushField=()=>{row.push(field);if(row.length>BATCH_MAX_COLS)throw Error("最多支持"+BATCH_MAX_COLS+"列");field="";afterQuote=false;started=false;};
-    const pushRow=()=>{pushField();rows.push(row);if(rows.length>BATCH_MAX_ROWS+1)throw Error("最多支持"+BATCH_MAX_ROWS+"行数据（另加表头）");row=[];};
+    const pushField=()=>{row.push(field);if(bounded&&row.length>BATCH_MAX_COLS)throw Error("最多支持"+BATCH_MAX_COLS+"列");field="";afterQuote=false;started=false;};
+    const pushRow=()=>{pushField();rows.push(row);if(bounded&&rows.length>BATCH_MAX_ROWS+1)throw Error("最多支持"+BATCH_MAX_ROWS+"行数据（另加表头）");row=[];};
     for(let i=0;i<raw.length;i++){const ch=raw[i];
         if(quoted){if(ch==='"'){if(raw[i+1]==='"'){field+='"';i++;}else{quoted=false;afterQuote=true;}}else field+=ch;continue;}
         if(afterQuote&&ch!=="\r"&&ch!=="\n"&&ch!==delimiter){if(ch===" "||ch==="\t"&&delimiter!=="\t")continue;throw Error("第"+(rows.length+1)+"行引号后应为分隔符或换行");}
@@ -1491,18 +1491,20 @@ function readDelimited(raw,delimiter){
     return rows;
 }
 function detectBatchDelimiter(raw){
-    const separators={tab:"\t",comma:",",semicolon:";"},records=[];let counts={tab:0,comma:0,semicolon:0},quoted=false,atStart=true,hasData=false;
-    for(let i=0;i<raw.length;i++){const ch=raw[i];if(quoted){if(ch==='"'){if(raw[i+1]==='"')i++;else quoted=false;}continue;}
-        if(ch==='"'&&atStart){quoted=true;atStart=false;hasData=true;continue;}
-        const id=ch==="\t"?"tab":ch===","?"comma":ch===";"?"semicolon":"";
-        if(id){counts[id]++;atStart=true;hasData=true;continue;}
-        if(ch==="\r"||ch==="\n"){if(ch==="\r"&&raw[i+1]==="\n")i++;if(hasData)records.push(counts);counts={tab:0,comma:0,semicolon:0};atStart=true;hasData=false;continue;}
-        if(!/\s/.test(ch))hasData=true;atStart=false;
-    }
-    if(hasData)records.push(counts);
-    if(records.some(r=>r.tab))return "tab";
-    const candidates=[];for(const id of ["comma","semicolon"]){const map=new Map();for(const r of records)if(r[id])map.set(r[id],(map.get(r[id])||0)+1);if(map.size){const frequency=Math.max(...map.values());candidates.push({id,frequency,consistency:frequency/Math.max(1,records.length)});}}
-    candidates.sort((a,b)=>b.consistency-a.consistency||b.frequency-a.frequency||(a.id==="semicolon"?-1:1));return candidates[0]?.id||"single";
+    // Evaluate complete logical rows for each separator. A stray tab in CSV text
+    // must not outrank a consistent, correctly quoted comma/semicolon table.
+    const candidates=[];
+    for(const [id,sep,priority] of [["tab","\t",3],["comma",",",1],["semicolon",";",2]])try{
+        const rows=readDelimited(raw,sep,false).filter(r=>r.some(c=>c.trim())),counts=new Map();
+        for(const r of rows)if(r.length>1)counts.set(r.length,(counts.get(r.length)||0)+1);
+        if(!counts.size)continue;const [width,frequency]=[...counts].sort((a,b)=>b[1]-a[1]||b[0]-a[0])[0];
+        candidates.push({id,consistency:frequency/Math.max(1,rows.length),frequency,width,priority});
+    }catch{}
+    candidates.sort((a,b)=>b.consistency-a.consistency||b.width-a.width||b.frequency-a.frequency||b.priority-a.priority);
+    if(candidates.length)return candidates[0].id;
+    // If a malformed quoted table cannot be parsed, still diagnose the likely
+    // separator rather than silently converting it to a text column.
+    const first=raw.split(/\r?\n/,1)[0];return first.includes("\t")?"tab":first.includes(";")?"semicolon":first.includes(",")?"comma":"single";
 }
 function parseBatchTable(raw,mode="auto",header="header"){
     raw=String(raw??"");if(!raw.trim())throw Error("请从 Excel 或文本表格粘贴数据");if(raw.length>BATCH_MAX_TEXT)throw Error("文本最多支持 "+BATCH_MAX_TEXT+" 字符");
