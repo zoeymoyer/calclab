@@ -959,3 +959,12 @@ dialog[data-overlay][open]{display:block;}
 .contribution-fill{position:absolute;top:2px;height:9px;max-width:50%;border-radius:2px;}
 .contribution-fill.negative{right:50%;background:#ff6961;}.contribution-fill.positive{left:50%;background:#4cd964;}
 .analysis-detail .schedule-table td.analysis-pos{color:#72df93;}.analysis-detail .schedule-table td.analysis-neg{color:#ff8983;}
+
+/* V0.17.0 — batch data controls, paged table, clear invalid-row feedback. */
+.batch-input-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:5px;}
+.batch-input-actions .detail-action{min-height:30px;padding:6px 9px;}
+.batch-detail .schedule-table td{max-width:220px;overflow:hidden;text-overflow:ellipsis;}
+.batch-detail .schedule-table td:first-child,.batch-detail .schedule-table th:first-child{min-width:48px;text-align:center;}
+.batch-detail .schedule-table td:last-child{max-width:250px;text-align:left;}
+.batch-detail .schedule-table td.batch-warning{color:#ffb36c;}.batch-detail .schedule-table td.batch-ok{color:#72df93;}
+.batch-detail .schedule-table td.batch-neutral{color:#aaaab0;}

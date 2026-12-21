@@ -7,15 +7,15 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="CalcLab">
-    <title>CalcLab V0.16.4</title>
+    <title>CalcLab V0.17.0</title>
     
     
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" href="./icons/icon-192.png">
-    <link rel="stylesheet" href="./style.css?v=0.16.4">
+    <link rel="stylesheet" href="./style.css?v=0.17.0">
 </head>
 <body>
-    <div class="desktop-version">V0.16.4</div>
+    <div class="desktop-version">V0.17.0</div>
     <main class="app-shell">
         <section id="calculatorPage" class="calculator-page">
             <div class="mobile-calculator">
@@ -118,6 +118,8 @@
   </div>
   <div id="toolQuickAccess"></div>
   <div class="function-items">
+    <div class="menu-section-label">批量计算</div>
+    <button type="button" data-menu-extra="batch"><svg class="tool-menu-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 4v16M15 4v16"/></svg>表格批量计算</button>
     <div class="menu-section-label">指标计算</div>
     <button type="button" data-menu-extra="metric"><svg class="tool-menu-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19h18M5 15l5-5 4 3 6-8m-5 0h5v5"/></svg>同比 / 环比</button>
     <button type="button" data-menu-extra="gap"><svg class="tool-menu-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m10 12 2 2 4-5"/></svg>完成率 / 缺口率</button>
@@ -195,9 +197,9 @@
   <p class="pref-note">只改变显示精度，不改变运算精度。金额、利率等专用结果保留各自口径。</p>
 </div></details>
     <button type="button" id="layoutInfoBtn"><span>⌗</span>布局信息 <small id="layoutInfoText"></small></button>
-    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.16.4</small></button>
+    <button type="button" id="checkUpdateBtn"><span>↻</span>检查更新 <small>V0.17.0</small></button>
         <button type="button" id="openDataManager"><span class="settings-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/></svg></span>数据管理 <small>备份 / 恢复</small></button>
-        <details id="versionLog" class="version-log"><summary><span class="settings-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7m-7 4h7"/></svg></span><span class="settings-row-label">版本日志</span><small>V0.16.4</small></summary><div class="version-log-body"><article><strong>V0.16.4 · 生活补全与专业工具</strong><p>多件折扣、买赠、购物对比、全球时区和跨时区间隔；批量指标单位识别、AA 校正、实验增量、归因周期及排序图表，明细复制。</p></article><article><strong>V0.16.3 · 专业分析（累计 V0.16.0–V0.16.3）</strong><p>经营指标、Shapley / 值结构归因、AB 双侧显著性与样本量 MDE、描述统计和相关回归。明细支持 CSV。</p></article><article><strong>V0.15.3 · 投资与参考汇率</strong><p>持仓与补仓成本、目标成本反推、盈亏平衡、网格明细、投资收益率，汇率主动获取与离线缓存。</p></article><article><strong>V0.15.2 · 人生与金融计算</strong><p>人生方格（年/月/周）与时间里程碑；贷款逐期明细、CSV 导出、提前还贷及手续费；IRR 与现金流实际年化。兼容原档案和历史。</p></article><article><strong>V0.15.1 · 日期与倒计时</strong><p>2026–2027 官方放假调休；公历农历双向转换、闰月、生肖及干支；倒计时编辑、置顶排序、农历生日与重复周期。保持离线计算。</p></article><article><strong>V0.15.0 · 生活计算第一批</strong><p>新增工作日（不含调休）、时间间隔、AA分账、油耗、电费、商品单位价、叠加优惠、存款利息及手动汇率；扩展精确年龄、人生周数、存储和市制单位。首页不变。</p></article><article><strong>V0.14.3 · 首页裁切与设置精简</strong><p>修复首页历史顶部漏字；日期统一今日、昨日、完整年月日及相同字号；显示设置可折叠，版本号集中至检查更新。</p></article><article><strong>V0.14.2 · 首页与历史布局</strong><p>首页历史靠顶、独立滚动及按需加载；橙色日期分组线；历史结果优先双栏；快捷收藏与最近使用各展示最多3项。</p></article><article><strong>V0.14.1 · 历史界面优化</strong><p>精简历史列表，长公式和结果省略显示，悬停或长按查看完整记录；移除设置示例。</p></article><article><strong>V0.14.0 · 数据管理</strong><p>历史搜索、分类、收藏、备注、批量删除、CSV 导出；全量 JSON 备份与恢复；统一设置菜单对齐。</p></article><article><strong>V0.13.1 · 界面优化</strong><p>修复快捷工具文字竖排；优化公式库卡片、编辑布局、键盘避让、图标导航；增加版本日志。</p></article><article><strong>V0.13.0 · 公式库与快捷工具</strong><p>收藏、最近使用及排序；多变量、多输出公式库；历史结果回填。</p></article><article><strong>V0.12.1 · 长按交互修复</strong><p>横向玻璃胶囊菜单，移除 AC 长按，修复松手关闭与边界定位。</p></article><article><strong>V0.12.0 · 基础体验</strong><p>撤销重做、智能粘贴、四则计算精度及历史按需加载。</p></article><article><strong>V0.11 · 交互重构</strong><p>统一浏览器原生浮层、焦点管理和手势。</p></article></div></details>
+        <details id="versionLog" class="version-log"><summary><span class="settings-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7m-7 4h7"/></svg></span><span class="settings-row-label">版本日志</span><small>V0.17.0</small></summary><div class="version-log-body"><article><strong>V0.17.0 · 表格批量计算</strong><p>粘贴 Excel / CSV、智能分隔符与单位识别、列映射、批量四则/占比/同比/百分点差、单列汇总、逐行错误及全表复制导出。</p></article><article><strong>V0.16.4 · 生活补全与专业工具</strong><p>多件折扣、买赠、购物对比、全球时区和跨时区间隔；批量指标单位识别、AA 校正、实验增量、归因周期及排序图表，明细复制。</p></article><article><strong>V0.16.3 · 专业分析（累计 V0.16.0–V0.16.3）</strong><p>经营指标、Shapley / 值结构归因、AB 双侧显著性与样本量 MDE、描述统计和相关回归。明细支持 CSV。</p></article><article><strong>V0.15.3 · 投资与参考汇率</strong><p>持仓与补仓成本、目标成本反推、盈亏平衡、网格明细、投资收益率，汇率主动获取与离线缓存。</p></article><article><strong>V0.15.2 · 人生与金融计算</strong><p>人生方格（年/月/周）与时间里程碑；贷款逐期明细、CSV 导出、提前还贷及手续费；IRR 与现金流实际年化。兼容原档案和历史。</p></article><article><strong>V0.15.1 · 日期与倒计时</strong><p>2026–2027 官方放假调休；公历农历双向转换、闰月、生肖及干支；倒计时编辑、置顶排序、农历生日与重复周期。保持离线计算。</p></article><article><strong>V0.15.0 · 生活计算第一批</strong><p>新增工作日（不含调休）、时间间隔、AA分账、油耗、电费、商品单位价、叠加优惠、存款利息及手动汇率；扩展精确年龄、人生周数、存储和市制单位。首页不变。</p></article><article><strong>V0.14.3 · 首页裁切与设置精简</strong><p>修复首页历史顶部漏字；日期统一今日、昨日、完整年月日及相同字号；显示设置可折叠，版本号集中至检查更新。</p></article><article><strong>V0.14.2 · 首页与历史布局</strong><p>首页历史靠顶、独立滚动及按需加载；橙色日期分组线；历史结果优先双栏；快捷收藏与最近使用各展示最多3项。</p></article><article><strong>V0.14.1 · 历史界面优化</strong><p>精简历史列表，长公式和结果省略显示，悬停或长按查看完整记录；移除设置示例。</p></article><article><strong>V0.14.0 · 数据管理</strong><p>历史搜索、分类、收藏、备注、批量删除、CSV 导出；全量 JSON 备份与恢复；统一设置菜单对齐。</p></article><article><strong>V0.13.1 · 界面优化</strong><p>修复快捷工具文字竖排；优化公式库卡片、编辑布局、键盘避让、图标导航；增加版本日志。</p></article><article><strong>V0.13.0 · 公式库与快捷工具</strong><p>收藏、最近使用及排序；多变量、多输出公式库；历史结果回填。</p></article><article><strong>V0.12.1 · 长按交互修复</strong><p>横向玻璃胶囊菜单，移除 AC 长按，修复松手关闭与边界定位。</p></article><article><strong>V0.12.0 · 基础体验</strong><p>撤销重做、智能粘贴、四则计算精度及历史按需加载。</p></article><article><strong>V0.11 · 交互重构</strong><p>统一浏览器原生浮层、焦点管理和手势。</p></article></div></details>
         <div class="settings-note">计算历史保存在本机。检查更新不会清除历史。</div></div>
       </div>
     </dialog>
@@ -259,6 +261,6 @@
         <textarea id="pasteText" rows="4" autocorrect="off" spellcheck="false" placeholder="例如 1,250 + 3,680"></textarea><p id="pasteError" role="status"></p><div><button type="button" id="cancelPaste">取消</button><button type="button" id="applyPaste">计算</button></div></div>
     </dialog>
     <dialog id="formulaHistoryDialog" class="confirm-dialog formula-history-dialog" data-overlay aria-label="从历史填入"><span class="panel-focus" tabindex="-1" autofocus></span><div class="formula-history-head"><strong>从历史填入</strong><button type="button" id="closeFormulaHistory" aria-label="关闭历史选择">×</button></div><div class="formula-history-search"><input id="formulaHistorySearch" type="search" placeholder="搜索公式、结果" aria-label="搜索历史结果"></div><div id="formulaHistoryList"></div></dialog>
-    <script src="./app.js?v=0.16.4"></script>
+    <script src="./app.js?v=0.17.0"></script>
 </body>
 </html>

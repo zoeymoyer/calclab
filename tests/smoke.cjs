@@ -70,7 +70,7 @@ async function test(engine, name) {
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       assert.equal(await page.locator(".settings-version").count(),0);
-      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.16\.4/);
+      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.17\.0/);
       assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
       assert.equal(await page.locator("#displayPreferences").evaluate(e=>e.open),false);
       await page.locator("#displayPreferences summary").click();
@@ -572,7 +572,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.16\.4/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.17\.0/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());
@@ -830,6 +830,48 @@ async function test(engine, name) {
         assert.equal(await page.locator(".schedule-table tbody tr").count(),3);assert.match(await page.locator("#extraResult").innerText(),/2 \/ 3 对/);
         await page.locator(".sheet-handle").click();
         await page.evaluate(()=>openExtra("multiDiscount",[100,3,2,1,50,0,10]));assert.match(await page.locator("#extraResult").innerText(),/240\.00 元/);
+        await page.locator(".sheet-handle").click();
+      }
+      // V0.17.0: table parsing, typed values, row errors, safe formulas and real UI/history.
+      const v170=await page.evaluate(()=>{
+        const near=(a,b)=>Math.abs(a-b)<1e-9,throws=f=>{try{f();return false;}catch{return true;}};
+        const quoted=parseBatchTable('\uFEFF名称,当前,对比\r\n"香港,澳门","1,200",1000\r\n"有""引号""\n换行",,0',"auto","header");
+        const tsv=parseBatchTable("名称\tA\tB\r\n港澳\t1,200\t\r\n日本\t0\t3","auto","header"),semi=parseBatchTable("名称;A;B\n甲;1,000;2,000","auto","header"),single=parseBatchTable("1,000\n2,000","single","data");
+        const ragged=batchModel(["A,B\n1,2\n3\n4,5,6","auto","header","add","0","1"]),mixed=batchModel(["A\n20%\n1.2pp","auto","header","summary","0",""]),summary=batchModel(["1,000\n2,000\n—\n001","single","data","summary","0",""]),growth=batchModel(["名称\t当前\t对比\n港澳\t1200\t1000\n日本\t100\t0\n韩国\t\t10\n泰国\t20%\t10","auto","header","growth","1","2"]);
+        const op=(a,b,k)=>batchPair(parseBatchValue(a),parseBatchValue(b),k),val=x=>parseBatchValue(x);
+        return {csv:quoted.kind==="comma"&&quoted.rows[0].cells[0]==="香港,澳门"&&quoted.rows[1].cells[0]==='有"引号"\n换行'&&quoted.rows[1].cells[1]==="",tsv:tsv.kind==="tab"&&tsv.rows[0].cells[2]===""&&tsv.rows[1].cells[1]==="0",semi:semi.kind==="semicolon"&&semi.rows[0].cells[1]==="1,000",single:single.width===1&&single.rows[0].cells[0]==="1,000",ragged:ragged.ok===1&&ragged.errors===2&&ragged.detail[0].at(-1)==="有效"&&ragged.detail[2][3]==="6",mixed:mixed.ok===0&&mixed.summaryRows[0][1].includes("不同"),summary:summary.ok===2&&summary.errors===2&&summary.summaryRows[0][1]===formatNumber(3000),growth:growth.ok===1&&growth.errors===3&&growth.detail[0].at(-2)==="20.00%"&&growth.detail[1].at(-1).includes("为 0"),numeric:near(val("(1,234.50)").value,-1234.5)&&val("1.5亿元").value===150000000&&val("1.5亿元").unit==="CNY"&&near(val("12.3％").value,.123)&&val("-2.5pp").unit==="pp"&&val("001").kind==="text"&&val("1,23").kind==="text"&&val("=1+1").kind==="text"&&val("—").kind==="missing"&&val("USD -12.5").value===-12.5,units:near(op("12.5%","11.8%","subtract").value,.7)&&op("12.5%","11.8%","subtract").unit==="pp"&&near(op("12.5","11.8%","ppdiff").value,.7)&&op("20%","200","multiply").value===40&&op("1.2万","2","divide").value===6000&&op("40","100","ratio").text==="40.00%"&&throws(()=>op("20%","10pp","add"))&&throws(()=>op("USD 10","CNY 10","ratio")),limits:throws(()=>parseBatchTable(Array(31).fill("x").join("\t")+"\n"+Array(31).fill("1").join("\t"),"auto","header"))&&throws(()=>parseBatchTable(Array(501).fill("1").join("\n"),"single","data"))&&throws(()=>parseBatchTable("x".repeat(64001),"single","data"))&&throws(()=>parseBatchTable('A,B\n"未闭合,2',"auto","header"))&&parseBatchTable(Array(500).fill("1").join("\n"),"single","data").rows.length===500,pending:batchModel(["A,B\n1,2","auto","header","add","",""]).pending};
+      });
+      assert.ok(Object.values(v170).every(Boolean),JSON.stringify(v170));
+      if(width===390||width===1280){
+        await functionButton.click();await page.locator('[data-menu-extra="batch"]').click();
+        assert.equal(await page.locator("#extraTitle").innerText(),"表格批量计算");
+        await page.getByRole("button",{name:"填入示例"}).click();
+        assert.equal(await page.locator(".schedule-table tbody tr").count(),3);
+        await page.locator('#extraFields [data-field="3"]').selectOption("growth");
+        await page.locator('#extraFields [data-field="4"]').selectOption("1");
+        await page.locator('#extraFields [data-field="5"]').selectOption("2");
+        assert.match(await page.locator(".schedule-table tbody").innerText(),/13\.64%/);
+        assert.match(await page.locator("#extraResult").innerText(),/3 \/ 0 行/);
+        await page.locator("#extraMore").click();await page.locator("#extraSave").click();
+        await page.waitForFunction(()=>document.getElementById("extraStatus").textContent==="已保存");
+        const saved=await page.evaluate(async()=>{const x=(await getHistory()).find(x=>x.metadata?.key==="batch");return [classifyHistory(x),x.metadata.values];});
+        assert.equal(saved[0],"metric");assert.equal(saved[1][3],"growth");assert.equal(saved[1][4],"1");assert.equal(saved[1][5],"2");
+        await page.locator(".sheet-handle").click();
+        await page.evaluate(v=>openExtra("batch",v),saved[1]);
+        assert.equal(await page.locator('#extraFields [data-field="4"]').inputValue(),"1");assert.equal(await page.locator('#extraFields [data-field="5"]').inputValue(),"2");
+        assert.match(await page.locator(".schedule-table tbody").innerText(),/13\.64%/);
+        const input=page.locator('#extraFields textarea');
+        await input.fill("目的地\t对比间夜\t当前间夜\n港澳\t10\t12");
+        assert.equal(await page.locator('#extraFields [data-field="4"]').inputValue(),"");assert.equal(await page.locator('#extraFields [data-field="5"]').inputValue(),"");
+        await page.locator(".sheet-handle").click();
+        const sample="名称\t当前\t对比\n"+Array.from({length:13},(_,i)=>(i===0?"=SUM(1,2)":"组"+i)+"\t"+(i+10)+"\t10").join("\n");
+        await page.evaluate(raw=>openExtra("batch",[raw,"tab","header","growth","1","2"]),sample);
+        assert.equal(await page.locator(".schedule-table tbody tr").count(),12);
+        await page.locator(".schedule-pager button").last().click();assert.equal(await page.locator(".schedule-table tbody tr").count(),1);
+        const copied=await page.evaluate(()=>{const desc=Object.getOwnPropertyDescriptor(navigator,"clipboard");window.__batchClipboardDesc=desc;Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.__batchCopied=text;}}});return true;});
+        assert.ok(copied);await page.getByRole("button",{name:"复制表格"}).click();await page.waitForFunction(()=>document.querySelector(".analysis-status")?.textContent==="已复制全部明细");
+        const clipboard=await page.evaluate(()=>{const t=window.__batchCopied;if(window.__batchClipboardDesc)Object.defineProperty(navigator,"clipboard",window.__batchClipboardDesc);else delete navigator.clipboard;delete window.__batchCopied;return t;});
+        assert.equal(clipboard.split("\n").length,14);assert.ok(clipboard.includes("'=SUM(1,2)"));assert.ok(clipboard.includes("组12"));
         await page.locator(".sheet-handle").click();
       }
       assert.deepEqual(errors,[]);
