@@ -78,7 +78,7 @@ async function test(engine, name) {
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       assert.equal(await page.locator(".settings-version").count(),0);
-      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.17\.0\.1/);
+      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.17\.1/);
       assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
       assert.equal(await page.locator("#displayPreferences").evaluate(e=>e.open),false);
       await page.locator("#displayPreferences summary").click();
@@ -586,7 +586,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.17\.0\.1/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.17\.1/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());
@@ -887,6 +887,49 @@ async function test(engine, name) {
         assert.ok(copied);await page.getByRole("button",{name:"复制表格"}).click();await page.waitForFunction(()=>document.querySelector(".analysis-status")?.textContent==="已复制全部明细");
         const clipboard=await page.evaluate(()=>{const t=window.__batchCopied;if(window.__batchClipboardDesc)Object.defineProperty(navigator,"clipboard",window.__batchClipboardDesc);else delete navigator.clipboard;delete window.__batchCopied;return t;});
         assert.equal(clipboard.split("\n").length,14);assert.ok(clipboard.includes("'=SUM(1,2)"));assert.ok(clipboard.includes("组12"));
+        await page.locator(".sheet-handle").click();
+      }
+      // V0.17.1: same formula semantics, independent outputs, invalid inputs and reusable snapshots.
+      const v171=await page.evaluate(()=>{
+        const f={id:"batch-test",name:"QC 多输出",variables:[{name:"A",label:"当前",unit:"",defaultValue:""},{name:"B",label:"对比",unit:"",defaultValue:""},{name:"C",label:"CR",unit:"%",defaultValue:""}],outputs:[{name:"同比",expression:"(A/B-1)*100",unit:"%"},{name:"差额",expression:"A-B",unit:""},{name:"当前CR",expression:"C",unit:"%"}]};
+        const raw="目的地\t当前\t对比\tCR\n香港\t1200\t1000\t12.5%\n日本\t100\t0\t9%\n韩国\t\t10\t8%\n泰国\t100\t90\t2pp\n缺行\t100";
+        const template=JSON.stringify(f),v=[raw,"auto","header","formula","","",template,'["1","2","3"]'],m=batchModel(v);
+        const duplicate=parseBatchTable("当前,当前,对比,CR\n1,2,3,4","comma","header"),pending=batchModel([...v.slice(0,7),'["1","","3"]']),none=batchModel([raw,"auto","header","formula","","","",""]);
+        const expected=evaluateLibraryFormula(f,["1200","1000","12.5"]).map(x=>formatNumber(x.value)+x.unit);
+        return {mapping:JSON.stringify(batchFormulaAutoMap(f,m.table))==='["1","2","3"]',duplicate:batchFormulaAutoMap(f,duplicate)[0]==="",same:JSON.stringify(m.detail[0].slice(-4,-1))===JSON.stringify(expected),partial:m.ok===1&&m.partial===3&&m.errors===1&&m.validOutputs===8&&m.detail[1].at(-4)==="—"&&m.detail[1].at(-3)==="100"&&m.detail[1].at(-2)==="9%"&&m.detail[2].at(-2)==="8%"&&m.detail[3].at(-2)==="—"&&m.detail[3].at(-1).includes("单位不一致"),ragged:m.detail[4].at(-1).includes("列数不齐"),pending:pending.pending&&none.pending,pct:batchFormulaInput("12.5%",{label:"CR",unit:"%"})==="12.5",pp:batchFormulaInput("2.5pp",{label:"差异",unit:"pp"})==="2.5",units:batchFormulaInput("1.2万",{label:"间夜",unit:"间夜"})==="12000",tsv:analysisTSV(["来源"],[["=HYPERLINK(1)"]]).includes("'=HYPERLINK(1)")};
+      });
+      assert.ok(Object.values(v171).every(Boolean),JSON.stringify(v171));
+      if(width===390||width===1280){
+        const f={id:"batch-ui",name:"经营多指标",variables:[{name:"当前",label:"当前",unit:"",defaultValue:""},{name:"对比",label:"对比",unit:"",defaultValue:""},{name:"CR",label:"CR",unit:"%",defaultValue:""}],outputs:[{name:"增长率",expression:"(当前/对比-1)*100",unit:"%"},{name:"差额",expression:"当前-对比",unit:""},{name:"本期CR",expression:"CR",unit:"%"}]};
+        await page.evaluate(f=>openFormulaRun(storeFormula(f)),f);
+        await page.getByRole("button",{name:"用此公式批量计算"}).click();
+        assert.equal(await page.locator('#extraFields [data-field="3"]').inputValue(),"formula");
+        assert.equal(await page.locator('.batch-formula-select').first().locator("option:checked").innerText(),f.name);
+        const input=page.locator('#extraFields textarea');
+        await input.fill("名称\tQ\tC\tCR\n香港\t125\t100\t12.5%\n日本\t10\t0\t8%");
+        assert.equal(await page.locator('[data-batch-variable="2"]').inputValue(),"3");assert.equal(await page.locator('[data-batch-variable="0"]').inputValue(),"");
+        await page.locator("#extraSave").click();assert.match(await page.locator("#extraStatus").innerText(),/完成公式和列映射/);
+        await page.locator('[data-batch-variable="0"]').selectOption("1");await page.locator('[data-batch-variable="1"]').selectOption("2");
+        assert.match(await page.locator(".schedule-table tbody").innerText(),/25%/);
+        assert.match(await page.locator(".schedule-table tbody").innerText(),/部分有效/);
+        assert.match(await page.locator("#extraResult").innerText(),/1 \/ 1 \/ 0 行/);
+        await page.locator("#extraSave").click();await page.waitForFunction(()=>extraStatus.textContent==="已保存");
+        const saved=await page.evaluate(async()=>{const x=(await getHistory()).find(x=>x.metadata?.key==="batch"&&x.metadata.values[3]==="formula");const backup=await makeBackup();validateBackup(backup);return x;});
+        assert.equal(JSON.parse(saved.metadata.values[6]).name,f.name);assert.deepEqual(JSON.parse(saved.metadata.values[7]),["1","2","3"]);
+        await page.evaluate(()=>{window.__formulaClip=Object.getOwnPropertyDescriptor(navigator,"clipboard");Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.__formulaCopied=text;}}});});
+        await page.locator("#extraCopy").click();await page.waitForFunction(()=>extraStatus.textContent==="已复制");
+        assert.match(await page.evaluate(()=>window.__formulaCopied),/增长率.*差额.*本期CR/);
+        await page.evaluate(()=>{if(window.__formulaClip)Object.defineProperty(navigator,"clipboard",window.__formulaClip);else delete navigator.clipboard;});
+        await input.fill("名称\tC\tQ\tCR\n香港\t100\t125\t12.5%");
+        assert.equal(await page.locator('[data-batch-variable="0"]').inputValue(),"");assert.equal(await page.locator('[data-batch-variable="1"]').inputValue(),"");
+        await page.locator(".sheet-handle").click();
+        // A changed/removed template cannot alter an already saved calculation.
+        await page.evaluate(({f,saved})=>{storeFormula({...f,name:"已修改",outputs:[{name:"错误公式",expression:"当前+对比",unit:""}]});restoreHistory(saved);},{f,saved});
+        assert.match(await page.locator('.batch-formula-select').first().locator("option:checked").innerText(),/历史快照/);
+        assert.match(await page.locator(".schedule-table tbody").innerText(),/25%/);
+        await page.locator(".sheet-handle").click();
+        await page.evaluate(saved=>{removeFormula("batch-ui");restoreHistory(saved);},saved);
+        assert.match(await page.locator(".schedule-table tbody").innerText(),/25%/);
         await page.locator(".sheet-handle").click();
       }
       assert.deepEqual(errors,[]);
