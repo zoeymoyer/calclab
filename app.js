@@ -7,7 +7,7 @@ function focusPanel(panel){panel.querySelector(":scope > .panel-focus")?.focus({
 document.documentElement.dataset.inputMode="pointer";
 document.addEventListener("pointerdown",()=>{document.documentElement.dataset.inputMode="pointer";},true);
 document.addEventListener("keydown",e=>{if(e.key==="Tab"||e.key.startsWith("Arrow"))document.documentElement.dataset.inputMode="keyboard";},true);
-function isNativeEditor(el){return !!el?.matches?.('#extraFields input:not([type=hidden]),#extraFields textarea,#extraFields select');}
+function isNativeEditor(el){return !!el?.matches?.('#extraFields input:not([type=hidden]),#extraFields textarea,#extraFields select,.batch-controls input,.batch-controls select');}
 function releaseNativeEditor(panel=document.getElementById("extraDialog")){
     const el=document.activeElement;
     if(!isNativeEditor(el)||!panel.contains(el))return false;
@@ -1316,7 +1316,7 @@ async function fetchFx(){
 function renderFxSupplement(){
     toolSupplement.replaceChildren();const [f,t]=fxInputs();if(!f||!t)return;const cache=fxCache().find(x=>x.base===f.value&&x.quote===t.value),head=uiEl("div","detail-head"),section=uiEl("section","loan-detail"),latest=uiButton(fxBusy?"获取中…":"获取最新参考价","detail-action",fetchFx),cached=uiButton("使用缓存","detail-action",()=>{fxNotice="使用本地缓存";applyFx(cache,"Frankfurter 缓存");});latest.disabled=fxBusy;cached.disabled=!cache||fxBusy;head.append(latest,cached);section.append(head,uiEl("div","detail-note",fxNotice||"仅提交币种代码；参考价非实时成交价。"+(cache?" 本地缓存："+cache.date:"")));toolSupplement.append(section);
 }
-function safeAnalysisCell(v){const t=String(v);return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+|\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?:%|[eE][+-]?\d+)?$/.test(t)?t:/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(t)?"'"+t:t;}
+function safeAnalysisCell(v){const t=String(v);return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+|\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?:%|[eE][+-]?\d+)?$/.test(t)?t:/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(t.normalize("NFKC"))?"'"+t:t;}
 function analysisTSV(headers,rows){return [headers,...rows].map(r=>r.map(v=>{const t=safeAnalysisCell(v);return /[\t\r\n"]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;}).join("\t")).join("\n");}
 function renderAnalysisTable(title,headers,rows,note="",options={}){
     toolSupplement.replaceChildren();const section=uiEl("section","loan-detail analysis-detail"),head=uiEl("div","detail-head analysis-head"),actions=uiEl("div","analysis-actions"),viewport=uiEl("div","schedule-viewport"),table=uiEl("table","schedule-table"),thead=uiEl("thead"),tr=uiEl("tr"),tbody=uiEl("tbody"),pager=uiEl("div","schedule-pager"),pos=uiEl("span","schedule-position"),status=uiEl("span","analysis-status");let page=0,ordered=rows;
@@ -1595,19 +1595,19 @@ function batchFormulaAutoMap(f,table){
 }
 function batchFormulaDetail(table,f,map){
     const names=new Set(f.variables.map(v=>v.name)),compiled=f.outputs.map(o=>({o,tokens:compileLibraryExpression(o.expression,names)}));
-    let ok=0,partial=0,errors=0,validOutputs=0;const counts=f.outputs.map(()=>0);
+    let ok=0,partial=0,errors=0,validOutputs=0;const counts=f.outputs.map(()=>0),numeric=[],states=[];
     const detail=table.rows.map(r=>{
-        if(r.issue){errors++;return [r.row,...r.cells,...compiled.map(()=>"—"),r.issue];}
-        const inputs=new Map(f.variables.map((v,i)=>{try{return [v.name,{value:validBatchConstant(map[i])?constantForVariable(map[i],v):batchFormulaInput(r.cells[+map[i]],v)}];}catch(e){return [v.name,{error:e.message}];}})),messages=[];
+        if(r.issue){errors++;numeric.push(compiled.map(()=>null));states.push("error");return [r.row,...r.cells,...compiled.map(()=>"—"),r.issue];}
+        const inputs=new Map(f.variables.map((v,i)=>{try{return [v.name,{value:validBatchConstant(map[i])?constantForVariable(map[i],v):batchFormulaInput(r.cells[+map[i]],v)}];}catch(e){return [v.name,{error:e.message}];}})),messages=[],numbers=compiled.map(()=>null);
         const results=compiled.map(({o,tokens},i)=>{try{
             const expr=tokens.map(t=>{if(t.kind!=="variable")return t.value;const v=inputs.get(t.value);if(v.error)throw Error(v.error);return "("+v.value+")";}).join("");
             const value=evaluateExpression(expr);if(value===null||!Number.isFinite(value)||Math.abs(value)>1e15)throw Error("结果超出范围");
-            counts[i]++;validOutputs++;return formatNumber(value)+o.unit;
+            counts[i]++;validOutputs++;numbers[i]={kind:"number",value,unit:o.unit||"number",format:"formula",suffix:o.unit};return formatNumber(value)+o.unit;
         }catch(e){messages.push(o.name+"："+e.message);return "—";}});
-        if(!messages.length)ok++;else if(messages.length===compiled.length)errors++;else partial++;
+        numeric.push(numbers);states.push(!messages.length?"valid":messages.length===compiled.length?"error":"partial");if(!messages.length)ok++;else if(messages.length===compiled.length)errors++;else partial++;
         return [r.row,...r.cells,...results,messages.length?(messages.length===compiled.length?"未计算：":"部分有效：")+messages.join("；"):"有效"];
     });
-    return {detail,ok,partial,errors,validOutputs,counts};
+    return {detail,ok,partial,errors,validOutputs,counts,numeric,states};
 }
 function batchModel([raw,delimiter,header,op,ai="",bi="",templateRaw="",mapRaw=""]){
     const key=[raw,delimiter,header,op,ai,bi,templateRaw,mapRaw,displayPrefs.decimals,displayPrefs.grouping];if(batchModelCache&&key.every((x,i)=>x===batchModelCache.key[i]))return batchModelCache.model;
@@ -1615,30 +1615,31 @@ function batchModel([raw,delimiter,header,op,ai="",bi="",templateRaw="",mapRaw="
     if(!operation)throw Error("无效运算");
     const col=x=>/^\d+$/.test(x)&&+x<table.expected?+x:-1,A=col(ai),B=col(bi),inspect=op==="inspect",summary=op==="summary",formula=op==="formula",f=formula?batchFormulaSnapshot(templateRaw):null,map=f?batchFormulaMap(mapRaw,f,table):[],pending=formula?!f||map.some(x=>x===""):!inspect&&(A<0||!summary&&B<0);
     const summaryRows=[["数据行数",rows.length+" 行"],["数据列数",table.width+" 列"],["识别分隔符",batchDelimiters.find(x=>x[0]===table.kind)?.[1]||table.kind],["列数不齐",invalidShape+" 行"],...(table.headerIssue?[["表头","表头列数少于数据，缺失列已用列号命名"]]:[])];
-    let headers=["行号",...baseHeaders,"数据状态"],detail=[],ok=0,errors=0,partial=0,validOutputs=0;
+    let headers=["行号",...baseHeaders,"数据状态"],detail=[],ok=0,errors=0,partial=0,validOutputs=0,numeric=[],states=[];
     const sourceRows=()=>rows.map(r=>{const counts={number:0,missing:0,text:0,invalid:0};r.cells.forEach(c=>counts[parseBatchValue(c).kind]++);return [r.row,...r.cells,r.issue||("数值 "+counts.number+" / 文本 "+counts.text+" / 空值 "+counts.missing+(counts.invalid?" / 越界 "+counts.invalid:""))];});
-    if(inspect||pending){detail=sourceRows();if(pending)summaryRows.unshift(["计算状态",formula?f?"请完成所有变量的列映射":"请选择公式库模板":"请选择"+(summary?"列 A":"列 A 和列 B")]);}
+    if(inspect||pending){detail=sourceRows();states=rows.map(r=>r.issue||r.cells.some(c=>parseBatchValue(c).kind==="invalid")?"error":"preview");numeric=rows.map(()=>[]);if(pending)summaryRows.unshift(["计算状态",formula?f?"请完成所有变量的列映射":"请选择公式库模板":"请选择"+(summary?"列 A":"列 A 和列 B")]);}
     else if(summary){
         const parsed=rows.map(r=>{try{if(r.issue)throw Error(r.issue);return {r,x:batchOperand(r.cells[A],"A")};}catch(e){return {r,error:e.message};}});
         const values=parsed.filter(x=>x.x),units=new Set(values.map(x=>x.x.unit)),mixed=units.size>1;
-        headers=["行号",...baseHeaders,"识别值","状态"];detail=parsed.map(x=>{if(x.error||mixed){errors++;return [x.r.row,...x.r.cells,x.x?batchValueText(x.x.value,x.x.unit):"—",x.error||"单位混合，未汇总"]; }ok++;return [x.r.row,...x.r.cells,batchValueText(x.x.value,x.x.unit),"有效"];});
+        headers=["行号",...baseHeaders,"识别值","状态"];detail=parsed.map(x=>{if(x.error||mixed){errors++;states.push("error");numeric.push([null]);return [x.r.row,...x.r.cells,x.x?batchValueText(x.x.value,x.x.unit):"—",x.error||"单位混合，未汇总"]; }ok++;states.push("valid");numeric.push([x.x]);return [x.r.row,...x.r.cells,batchValueText(x.x.value,x.x.unit),"有效"];});
         summaryRows.unshift(["有效 / 未计算",ok+" / "+errors+" 行"]);
         if(mixed)summaryRows.unshift(["汇总状态","该列有不同数值单位，未汇总"]);
         else if(values.length){const list=values.map(x=>x.x.value).sort((a,b)=>a-b),unit=values[0].x.unit,sum=batchSum(list),n=list.length,median=(list[Math.floor((n-1)/2)]+list[Math.floor(n/2)])/2;summaryRows.unshift(["合计（有效行）",batchValueText(sum,unit)],["平均值",batchValueText(sum/n,unit)],["中位数",batchValueText(median,unit)],["最小值",batchValueText(list[0],unit)],["最大值",batchValueText(list.at(-1),unit)]);}
         else summaryRows.unshift(["汇总状态","没有可计算数值"]);
     }else if(formula){
-        const r=batchFormulaDetail(table,f,map);({detail,ok,partial,errors,validOutputs}=r);
+        const r=batchFormulaDetail(table,f,map);({detail,ok,partial,errors,validOutputs,numeric,states}=r);
         headers=["行号",...baseHeaders,...f.outputs.map(o=>o.name+(o.unit?" ("+o.unit+")":"")),"状态"];
         summaryRows.unshift(["全部有效 / 部分有效 / 未计算",ok+" / "+partial+" / "+errors+" 行"],["公式模板",f.name],["有效输出",validOutputs+" / "+(rows.length*f.outputs.length)+" 项"],...map.flatMap((x,i)=>{const c=validBatchConstant(x);return c?[[f.variables[i].label+" · 固定值",c.name+" = "+c.value+c.unit]]:[];}),...f.outputs.map((o,i)=>[o.name+" · 有效行",r.counts[i]+" / "+rows.length+" 行"]));
     }else{
         headers=["行号",...baseHeaders,"计算结果","状态"];
-        detail=rows.map(r=>{try{if(r.issue)throw Error(r.issue);const result=batchPair(batchOperand(r.cells[A],"A"),batchOperand(r.cells[B],"B"),op);ok++;return [r.row,...r.cells,result.text,"有效"];}catch(e){errors++;return [r.row,...r.cells,"—",e.message];}});
+        detail=rows.map(r=>{try{if(r.issue)throw Error(r.issue);const result=batchPair(batchOperand(r.cells[A],"A"),batchOperand(r.cells[B],"B"),op);ok++;states.push("valid");numeric.push([{kind:"number",value:result.value,unit:result.unit}]);return [r.row,...r.cells,result.text,"有效"];}catch(e){errors++;states.push("error");numeric.push([null]);return [r.row,...r.cells,"—",e.message];}});
         summaryRows.unshift(["有效 / 未计算",ok+" / "+errors+" 行"],["计算方式",operation[1]],["所选列",batchColumnName(A)+" · "+baseHeaders[A]+" / "+batchColumnName(B)+" · "+baseHeaders[B]]);
     }
-    const model={table,summaryRows,headers,detail,inspect:inspect||pending,pending,ok,errors,partial,validOutputs,formula:!!formula,template:f};batchModelCache={key,model};return model;
+    const model={table,summaryRows,headers,detail,inspect:inspect||pending,pending,ok,errors,partial,validOutputs,formula:!!formula,template:f,numeric,states};batchModelCache={key,model};return model;
 }
 function batchRows(v){return batchModel(v).summaryRows;}
-function resetBatchSession(){batchParseCache=null;batchModelCache=null;batchColumnSignature=null;batchPendingTemplate=null;batchTemplateNotice="";}
+let batchView=null;
+function resetBatchSession(){batchView=null;batchParseCache=null;batchModelCache=null;batchColumnSignature=null;batchPendingTemplate=null;batchTemplateNotice="";}
 function updateBatchFields(){
     const a=fxInputs();if(a.length!==8)return;
     const raw=a[0].value,del=a[1].value,header=a[2].value,op=a[3].value;let table=null;
@@ -1684,7 +1685,80 @@ function updateBatchFormulaPanel(a,table,changed){
     }
     panel.append(uiEl("p","batch-formula-note","与单次公式保持一致：12.5% 输入 12.5，2pp 输入 2；千分位去除，万/亿展开为基础数值。单位为显示口径，不自动换算币种；变量单位为万/亿时请先换算后粘贴。"));
 }
-function renderBatchSupplement(values){toolSupplement.replaceChildren();if(!values)return;const r=batchModel(values);renderAnalysisTable(r.inspect?"数据预览":r.formula?"公式批量结果":"批量计算明细",r.headers,r.detail,r.formula&&!r.inspect?"每个输出独立计算；错误仅影响对应输出，明细保留全部错误原因。可复制全表或 CSV。":"按原始行保留文本及空值；未计算行不计入汇总。支持复制全表（含未计算原因）与 CSV。",{batch:true});}
+/* V0.17.3 — view-only batch analysis, based on unrounded typed outputs. */
+const batchTextKey=x=>String(x??"").normalize("NFKC").toLowerCase();
+const batchCollator=new Intl.Collator("zh-CN",{numeric:true,sensitivity:"base"});
+function batchViewData(model){
+    const width=model.table.width,outputCount=model.headers.length-width-2;
+    return model.detail.map((cells,i)=>{const source=model.table.rows[i],types=[{kind:"number",value:source.row,unit:"number"},...source.cells.map(parseBatchValue),...Array.from({length:outputCount},(_,j)=>model.numeric[i][j]||{kind:"missing"}),{kind:"text"}];return {i,cells,types,state:model.states[i],shapeIssue:!!source.issue,search:batchTextKey(cells.join("\n"))};});
+}
+function batchFilteredRows(entries,{query="",state="all",column=-1,direction="asc"}={}){
+    const keyword=batchTextKey(query).trim(),out=entries.filter(r=>(state==="all"||state==="issue"&&["partial","error"].includes(r.state)||state===r.state)&&(!keyword||r.search.includes(keyword)));
+    if(column<0)return out;
+    const rank=t=>t.kind==="number"?0:t.kind==="text"?1:2,sign=direction==="desc"?-1:1;
+    return out.sort((a,b)=>{const x=a.types[column],y=b.types[column],r=rank(x)-rank(y);if(r)return r;
+        // Keep units separate and missing/invalid values last in both directions.
+        if(x.kind==="number"&&y.kind==="number"){const unit=batchCollator.compare(x.unit,y.unit);return unit||sign*(x.value-y.value)||a.i-b.i;}
+        if(x.kind==="text"&&y.kind==="text")return sign*batchCollator.compare(String(a.cells[column]),String(b.cells[column]))||a.i-b.i;
+        return a.i-b.i;
+    });
+}
+function batchColumnStats(entries,column){
+    const groups=new Map();let skipped=0;
+    for(const r of entries){const x=r.types[column];if(r.shapeIssue||x?.kind!=="number"){skipped++;continue;}const key=x.unit;if(!groups.has(key))groups.set(key,{type:x,values:[]});groups.get(key).values.push(x.value);}
+    return {skipped,groups:[...groups.values()].map(({type,values})=>{const count=values.length,sum=batchSum(values);return {type,count,sum,mean:sum/count,min:Math.min(...values),max:Math.max(...values)};}).sort((a,b)=>batchCollator.compare(a.type.unit,b.type.unit))};
+}
+function batchStatText(value,type){if(type.format==="formula")return formatNumber(value)+type.suffix;if(type.unit==="%")return pct(value*100);if(type.unit==="pp")return formatNumber(value)+"pp";if(type.unit==="CNY")return money(value);return formatNumber(value)+(type.unit==="number"?"":" "+type.unit);}
+function batchCSV(headers,rows){return "\uFEFF"+[headers,...rows].map(r=>r.map(v=>'"'+safeAnalysisCell(v).replace(/"/g,'""')+'"').join(",")).join("\r\n");}
+function renderBatchSupplement(values){
+    if(!values){batchView=null;toolSupplement.replaceChildren();return;}
+    const model=batchModel(values);if(batchView?.model===model&&toolSupplement.querySelector(".batch-detail"))return;
+    toolSupplement.replaceChildren();
+    const {headers,detail}=model,title=model.inspect?"数据预览":model.formula?"公式批量结果":"批量计算明细",entries=batchViewData(model),view={model,query:"",state:"all",column:-1,direction:"asc",rows:detail};batchView=view;
+    let page=0,pageSize=12,filtered=entries,selected=-1,statCol=model.inspect?1:model.table.width+1;
+    const section=uiEl("section","loan-detail analysis-detail batch-detail"),head=uiEl("div","detail-head analysis-head"),actions=uiEl("div","analysis-actions"),status=uiEl("span","analysis-status"),controls=uiEl("div","batch-controls"),stats=uiEl("div","batch-stats"),viewport=uiEl("div","schedule-viewport"),table=uiEl("table","schedule-table"),thead=uiEl("thead"),tr=uiEl("tr"),tbody=uiEl("tbody"),pager=uiEl("div","schedule-pager"),pos=uiEl("span","schedule-position"),detailBox=uiEl("div","batch-row-detail"),counts=uiEl("div","batch-view-count");
+    status.setAttribute("role","status");counts.setAttribute("aria-live","polite");
+    const copy=uiButton("复制表格","detail-action",async()=>{try{await navigator.clipboard.writeText(analysisTSV(headers,view.rows));status.textContent=view.rows.length===detail.length?"已复制全部明细":"已复制筛选明细（"+view.rows.length+" 行）";}catch{status.textContent="无法访问剪贴板，可导出 CSV";}});
+    const download=uiButton("导出 CSV","detail-action",()=>{downloadLocalFile("CalcLab-"+title+"-"+todayISO()+".csv",batchCSV(headers,view.rows),"text/csv;charset=utf-8");status.textContent="已发起 CSV 导出（"+view.rows.length+" 行）";});
+    actions.append(copy,download);head.append(uiEl("strong","",title),actions);section.append(head,status);
+    const allIssues=entries.filter(x=>x.state==="partial"||x.state==="error").length;
+    const sel=(label,options)=>{const el=uiEl("select","batch-view-select");el.setAttribute("aria-label",label);options.forEach(([v,t])=>el.add(new Option(t,v)));el.addEventListener("focus",closeToolKeyboard);return el;};
+    const label=(name,control)=>{const l=uiEl("label","batch-control");l.append(uiEl("span","",name),control);return l;};
+    const search=uiEl("input","batch-query");search.type="text";search.placeholder="搜索任意列或错误原因";search.setAttribute("aria-label","搜索明细");search.maxLength=200;search.enterKeyHint="search";search.addEventListener("focus",closeToolKeyboard);search.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();releaseNativeEditor(extraDialog);}};
+    const state=sel("筛选状态",[["all","全部状态"],["issue","异常（含部分有效）"],...(model.inspect?[["preview","结构正常"]]:[["valid","全部有效"],...(model.formula?[["partial","部分有效"]]:[])]),["error",model.inspect?"异常":"未计算"]]);
+    const sort=sel("排序列",[["-1","原始顺序"],...headers.map((h,i)=>[String(i),i===0?h:i<=model.table.width?batchColumnName(i-1)+" · "+h:h])]),direction=sel("排序方向",[["asc","升序 ↑"],["desc","降序 ↓"]]);direction.disabled=true;
+    const issue=uiButton("异常 "+allIssues+" 行","detail-action",()=>{state.value=state.value==="issue"?"all":"issue";apply();});issue.disabled=allIssues===0;
+    const reset=uiButton("重置","detail-action",()=>{search.value="";state.value="all";sort.value="-1";direction.value="asc";apply();});
+    const searchRow=uiEl("div","batch-search-row");searchRow.append(search,reset);const tools=uiEl("div","batch-control-grid");tools.append(label("状态",state),issue,label("排序列",sort),label("方向",direction));controls.append(searchRow,tools,counts);section.append(controls);
+    const statOptions=model.inspect?headers.slice(1,1+model.table.width).map((h,i)=>[String(i+1),batchColumnName(i)+" · "+h]):headers.slice(1+model.table.width,-1).map((h,i)=>[String(i+model.table.width+1),h]);
+    const statSelect=sel("统计列",statOptions);statSelect.value=String(statCol);statSelect.onchange=()=>{statCol=+statSelect.value;drawStats();};
+    const statsHead=uiEl("div","batch-stats-head");statsHead.append(uiEl("strong","","筛选结果统计"),statSelect);const statsBody=uiEl("div","batch-stats-body");stats.append(statsHead,statsBody);section.append(stats);
+    const size=sel("每页行数",[["12","12 行/页"],["30","30 行/页"],["50","50 行/页"]]);const scrollRow=uiEl("div","batch-table-head");scrollRow.append(uiEl("span","","左右滑动 · 首列固定"),size);section.append(scrollRow);
+    viewport.tabIndex=0;viewport.setAttribute("role","region");viewport.setAttribute("aria-label",title+"，可横向滚动");
+    const headerCells=headers.map((h,i)=>{const th=uiEl("th");th.scope="col";const b=uiButton(h,"batch-sort-header",()=>{if(+sort.value===i)direction.value=direction.value==="asc"?"desc":"asc";else{sort.value=String(i);direction.value="asc";}apply();},h+" 排序");b.title=h;th.append(b);tr.append(th);return th;});
+    thead.append(tr);table.append(thead,tbody);viewport.append(table);section.append(viewport,pager,detailBox);
+    const prev=uiButton("‹ 上一页","detail-action",()=>{if(page>0){page--;selected=-1;draw();}}),next=uiButton("下一页 ›","detail-action",()=>{if((page+1)*pageSize<filtered.length){page++;selected=-1;draw();}});pager.append(prev,pos,next);
+    function drawStats(){
+        statsBody.replaceChildren();const r=batchColumnStats(filtered,statCol);
+        statsBody.append(uiEl("p","batch-stat-note","统计全部 "+filtered.length+" 条筛选行 · 有效数值 "+(filtered.length-r.skipped)+" · 排除 "+r.skipped+(r.groups.length>1?" · 按单位分组":"")));
+        if(!r.groups.length){statsBody.append(uiEl("p","batch-stat-note","没有可统计的有效数值"));return;}
+        for(const g of r.groups){const grid=uiEl("div","batch-stat-grid");if(r.groups.length>1)statsBody.append(uiEl("p","batch-stat-unit",batchUnitName(g.type.unit)+" · "+g.count+" 项"));for(const [name,v] of [["合计",g.sum],["平均值",g.mean],["最小值",g.min],["最大值",g.max]]){const cell=uiEl("div","batch-stat-cell"),value=uiEl("strong","",batchStatText(v,g.type));value.title=value.textContent;cell.append(uiEl("span","",name),value);grid.append(cell);}statsBody.append(grid);}
+        if(r.groups.some(g=>g.type.unit==="%"||g.type.unit==="pp"))statsBody.append(uiEl("p","batch-stat-note","比率合计和平均值仅为逐行算术统计，不代表整体加权比率。"));
+    }
+    function drawDetail(){
+        detailBox.replaceChildren();detailBox.hidden=selected<0;if(selected<0)return;const row=entries[selected],h=uiEl("div","batch-row-head");h.append(uiEl("strong","","原始第 "+row.cells[0]+" 行"),uiButton("关闭","detail-action",()=>{selected=-1;draw();}));detailBox.append(h);
+        row.cells.slice(1).forEach((v,i)=>{const l=uiEl("div","batch-row-value");l.append(uiEl("span","",headers[i+1]),uiEl("strong",i===row.cells.length-2&&(row.state==="error"||row.state==="partial")?"batch-warning":"",String(v)||"（空）"));detailBox.append(l);});
+    }
+    function draw(){
+        tbody.replaceChildren();headerCells.forEach((th,i)=>{const active=view.column===i;th.setAttribute("aria-sort",active?(view.direction==="asc"?"ascending":"descending"):"none");th.classList.toggle("batch-sort-active",active);});
+        for(const r of filtered.slice(page*pageSize,page*pageSize+pageSize)){const row=uiEl("tr",r.state==="partial"||r.state==="error"?"batch-issue-row":"");row.classList.toggle("batch-selected-row",selected===r.i);
+            r.cells.forEach((v,j)=>{const td=uiEl("td","",j===0?"":String(v));td.title=String(v);if(j===0){const b=uiButton(String(v),"batch-row-number",()=>{selected=selected===r.i?-1:r.i;draw();if(selected>=0)detailBox.scrollIntoView({block:"nearest"});},"查看第 "+v+" 行");b.setAttribute("aria-expanded",String(selected===r.i));td.append(b);}if(j===r.cells.length-1)td.classList.add(r.state==="valid"?"batch-ok":r.state==="preview"?"batch-neutral":"batch-warning");row.append(td);});tbody.append(row);}
+        if(!filtered.length){const row=uiEl("tr"),td=uiEl("td","batch-empty","无匹配行");td.colSpan=headers.length;row.append(td);tbody.append(row);}
+        pos.textContent=(filtered.length?page+1:0)+" / "+Math.max(1,Math.ceil(filtered.length/pageSize))+" · "+filtered.length+" 行";prev.disabled=page===0;next.disabled=(page+1)*pageSize>=filtered.length;drawDetail();
+    }
+    function apply(){view.query=search.value;view.state=state.value;view.column=+sort.value;view.direction=direction.value;direction.disabled=view.column<0;filtered=batchFilteredRows(entries,view);view.rows=filtered.map(r=>r.cells);page=0;selected=-1;status.textContent="";copy.disabled=download.disabled=!filtered.length;issue.setAttribute("aria-pressed",String(state.value==="issue"));counts.textContent="显示 "+filtered.length+" / "+detail.length+" 行 · "+(filtered.length===detail.length?"复制/导出全部行":"复制/导出筛选行")+"（不限当前页）";drawStats();draw();}
+    search.oninput=apply;state.onchange=apply;sort.onchange=apply;direction.onchange=apply;size.onchange=()=>{pageSize=+size.value;page=0;selected=-1;draw();};apply();toolSupplement.append(section);
+}
 
 const proConfigs={
  batch:{title:"表格批量计算",hint:"复制 Excel / CSV 多行多列到下方；自动识别制表符、逗号或分号，单列千位逗号请选单列。最多500行、30列、64000字符。首行是否为表头可选；按所选列和公式逐行计算，空值/文本不当作0。百分号转比例，pp独立，币种不自动换算。",fields:[{...paste("粘贴表格（Excel / CSV）",batchExample),maxLength:BATCH_MAX_TEXT+1,example:batchExample},choice("分隔符",batchDelimiters),choice("首行",[["header","包含表头"],["data","首行是数据"]]),choice("计算方式",batchOperations),choice("列 A（当前 / 分子）",batchColumnOptions,""),choice("列 B（对比 / 分母）",batchColumnOptions,""),{label:"公式快照",type:"hidden",value:"",optional:true},{label:"变量映射",type:"hidden",value:"",optional:true}],calc:batchRows},
@@ -1707,8 +1781,7 @@ const proConfigs={
  stats:{title:"描述统计 / 异常值",hint:"粘贴数值，支持换行、逗号和空格；分位数线性插值。3σ 使用总体标准差；IQR 为1.5倍四分位距，仅为异常筛查。",fields:[paste("数据列","10\n12\n13\n15\n100"),choice("异常值口径",[["iqr","1.5 × IQR"],["sigma","3σ"]])],calc:statsRows},
  correlation:{title:"相关性 / 线性回归",hint:"每行：X、Y，不含表头；计算 Pearson r 与带截距的一元线性回归，相关不等于因果。",fields:[paste("X / Y","1\t2\n2\t4\n3\t6")],calc:correlationRows}
 };
-function renderProSupplement(key,values){toolSupplement.replaceChildren();if(!values)return;const v=values;switch(key){
- case "batch":renderBatchSupplement(v);break;
+function renderProSupplement(key,values){if(key==="batch"){renderBatchSupplement(values);return;}toolSupplement.replaceChildren();if(!values)return;const v=values;switch(key){
  case "funnel":renderAnalysisTable("漏斗明细",["阶段","人数","阶段转化率","整体转化率","流失量"],funnelTable(v[0]));break;
  case "chain":case "structure":case "ratio":{const r=contributionDetail(key,v);renderAnalysisTable(r.title,r.headers,r.table,"贡献合计等于总体波动；图示按绝对贡献取前8项。",{effects:r.effects,rate:r.rate});break;}
  case "metricBatch":renderAnalysisTable("批量指标变化",["指标","当前值","对比值","绝对变化","相对变化"],metricBatchTable(v));break;
@@ -2002,10 +2075,10 @@ for(const target of [sheetHandle,sheetHead]){
     target.addEventListener("pointerup",finishSheetDrag);target.addEventListener("pointercancel",finishSheetDrag);
 }
 sheetHandle.addEventListener("click",()=>{if(!suppressHandleClick)closeToolSheet();suppressHandleClick=false;});
-extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields")){releaseNativeEditor(extraDialog);if(activeToolInput)closeToolKeyboard();}});
+extraDialog.querySelector(".sheet-body").addEventListener("click",e=>{if(!e.target.closest("#extraFields,.batch-controls")){releaseNativeEditor(extraDialog);if(activeToolInput)closeToolKeyboard();}});
 
 extraSave.onclick=async()=>{releaseNativeEditor(extraDialog);if(activeExtra==="formulaLibrary"){await saveFormulaCalculation();return;}const r=calcExtra();if(!r)return;try{if(activeExtra==="batch"&&r.values[3]==="formula"&&batchModel(r.values).pending)throw Error("请先完成公式和列映射");if(activeExtra==="countdown"){persistCountdown(r);return;}if(activeExtra==="life"){persistLifeResult(r);return;}const entry={type:"extra",expression:extraConfig[activeExtra].title+"："+(activeExtra==="batch"?batchModel(r.values).table.rows.length+" 行 · "+(r.values[3]==="formula"?batchModel(r.values).template.name:batchOperations.find(x=>x[0]===r.values[3])[1]):activeExtra==="irr"?parseCashFlows(r.values[1]).length+" 笔现金流 · "+irrPeriods[r.values[0]][1]+"度":(extraConfig[activeExtra].fields.some(f=>f.type==="textarea")?"已保存输入数据 · "+r.values.filter(x=>typeof x==="string").map(x=>x.split(/\r?\n/).length).reduce((a,b)=>Math.max(a,b),1)+" 行":r.values.join(" / "))),result:r.rows[0][1],createdAt:Date.now(),metadata:{key:activeExtra,values:r.values}};if(entry.metadata.key==="batch"){if(r.values[3]!=="formula")entry.metadata.values=r.values.slice(0,6);await guardBatchBackup(entry);}await addHistory(entry);extraStatus.textContent="已保存";}catch(e){extraStatus.textContent=["life","batch"].includes(activeExtra)?e.message:"历史保存失败";}};
-extraCopy.onclick=async()=>{releaseNativeEditor(extraDialog);const r=calcExtra();if(!r)return;try{if(activeExtra==="batch"&&r.values[3]==="formula"&&batchModel(r.values).pending){extraStatus.textContent="请先完成公式和列映射";return;}await navigator.clipboard.writeText(activeExtra==="batch"&&r.values[3]==="formula"?analysisTSV(batchModel(r.values).headers,batchModel(r.values).detail):r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent="已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
+extraCopy.onclick=async()=>{releaseNativeEditor(extraDialog);const r=calcExtra();if(!r)return;try{if(activeExtra==="batch"&&r.values[3]==="formula"&&batchModel(r.values).pending){extraStatus.textContent="请先完成公式和列映射";return;}if(activeExtra==="batch"&&batchView&&!batchView.rows.length){extraStatus.textContent="没有匹配行可复制";return;}await navigator.clipboard.writeText(activeExtra==="batch"?analysisTSV(batchModel(r.values).headers,batchView?.rows||batchModel(r.values).detail):r.rows.map(x=>x.join("：")).join("\n"));extraStatus.textContent=activeExtra==="batch"&&batchView?.rows.length!==batchModel(r.values).detail.length?"已复制筛选结果":"已复制";}catch{extraStatus.textContent="当前环境无法复制";}};
 
 /* Measure the real standalone layout viewport; safe-area padding is handled by CSS. */
 const appFrame=document.querySelector(".app-shell");
@@ -2083,7 +2156,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.17.2 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.17.3 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -2806,7 +2879,7 @@ const OPTIONAL_BACKUP_KEYS=new Set([SAVED_VARIABLES_KEY,BATCH_TEMPLATES_KEY]);
 const BACKUP_MAX=8*1024*1024;
 function backupSettings(){return Object.fromEntries(BACKUP_KEYS.map(k=>[k,localStorage.getItem(k)]));}
 async function guardBatchBackup(entry){const backup=await makeBackup();const bytes=new Blob([JSON.stringify(backup),JSON.stringify(entry)]).size;if(bytes>BACKUP_MAX-1024)throw Error("历史备份即将超过8 MB可恢复上限；请先导出表格或整理历史，本次未保存");}
-async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.17.2",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
+async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.17.3",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
 function safeBackupTree(x,depth=0){
     if(depth>24)throw Error("备份嵌套层级过深");
     if(x===null||typeof x==="boolean")return;

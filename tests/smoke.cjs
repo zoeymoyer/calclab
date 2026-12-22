@@ -985,6 +985,42 @@ async function test(engine, name) {
         assert.ok(check.new&&check.old,JSON.stringify(check));
         await page.locator(".sheet-handle").click();
       }
+      // V0.17.3: sort using unrounded values, retain row identity, never combine units.
+      const v173=await page.evaluate(()=>{
+        const near=(a,b)=>Math.abs(a-b)<1e-9;
+        const f={id:"v173-test",name:"多输出",variables:[{name:"A",label:"A",unit:"",defaultValue:""},{name:"B",label:"B",unit:"",defaultValue:""}],outputs:[{name:"比例",expression:"A/B",unit:"%"},{name:"差额",expression:"A-B",unit:"元"}]};
+        const m=batchModel(["名称\tA\tB\n甲\t1\t3\n乙\t1\t0\n丙\t2\t3\n丁\t1.00001\t3\n缺行\t9","tab","header","formula","","",JSON.stringify(f),'["1","2"]']),rows=batchViewData(m),col=m.table.width+1,ascending=batchFilteredRows(rows,{column:col,direction:"asc"}),descending=batchFilteredRows(rows,{column:col,direction:"desc"}),issues=batchFilteredRows(rows,{state:"issue"}),stats=batchColumnStats(rows,col),second=batchColumnStats(rows,col+1);
+        const raw=batchModel(["标签\tA\tB\n币种\tUSD 10\tUSD 5\n人民币\t10元\t5元\n币种\tUSD 2\tUSD 1\n数字\t100\t0\n空值\t\t2","tab","header","add","1","2"]),rawRows=batchViewData(raw),mixed=batchColumnStats(rawRows,4),mixSort=batchFilteredRows(rawRows,{column:4,direction:"desc"}),none=batchFilteredRows(rawRows,{query:"不存在"}),csv=batchCSV(["标签"],[["=1+1"],["＝1+1"],["-2"],['引"号'],["换\n行"]]);
+        return {original:m.detail.map(r=>r[0]).join(",")==="2,3,4,5,6",precision:ascending.map(r=>r.cells[0]).join(",")==="2,5,4,3,6"&&descending.map(r=>r.cells[0]).join(",")==="4,5,2,3,6",status:issues.map(r=>r.cells[0]).join(",")==="3,6"&&batchFilteredRows(rows,{state:"partial"}).length===1&&batchFilteredRows(rows,{state:"error"}).length===1,query:batchFilteredRows(rows,{query:"甲",state:"valid"}).length===1&&!none.length,stats:stats.groups[0].count===3&&stats.skipped===2&&near(stats.groups[0].sum,1/3+2/3+1.00001/3)&&near(stats.groups[0].min,1/3)&&near(stats.groups[0].max,2/3),partial:second.groups[0].count===4&&second.skipped===1&&near(second.groups[0].sum,-3.99999),units:mixed.groups.length===3&&mixed.skipped===1&&mixed.groups.find(g=>g.type.unit==="USD").sum===18&&mixed.groups.find(g=>g.type.unit==="number").sum===100,mixedSort:mixSort.filter(r=>r.types[4].unit==="USD").map(r=>r.cells[0]).join(",")==="2,4"&&mixSort.at(-1).state==="error",csv:csv.startsWith("\uFEFF")&&csv.includes('"\'=1+1"')&&csv.includes('"\'＝1+1"')&&csv.includes('"-2"')&&csv.includes('"引""号"')&&csv.includes('"换\n行"'),preview:batchViewData(batchModel(["A\tB\n1\t2\n3\n1e99\t4","tab","header","inspect"])).map(x=>x.state).join(",")==="preview,error,error"};
+      });
+      assert.ok(Object.values(v173).every(Boolean),JSON.stringify(v173));
+      if(width===390||width===1280){
+        const raw="名称\t当前\t对比\n"+Array.from({length:28},(_,i)=>"组"+i+"\t"+(i+1)+"\t"+(i%7===0?0:1)).join("\n");
+        await page.evaluate(raw=>openExtra("batch",[raw,"tab","header","divide","1","2"]),raw);
+        const batch=page.locator(".batch-detail"),body=batch.locator(".schedule-table tbody"),first=()=>body.locator("tr").first().locator("td").first().innerText();
+        assert.equal(await body.locator("tr").count(),12);
+        await batch.getByLabel("排序列").selectOption("4");await batch.getByLabel("排序方向").selectOption("desc");
+        assert.equal(await first(),"29");assert.match(await batch.locator(".batch-stats-body").innerText(),/有效数值 24 · 排除 4/);
+        await batch.getByRole("button",{name:"异常 4 行",exact:true}).click();assert.equal(await body.locator("tr").count(),4);
+        assert.match(await batch.locator(".batch-view-count").innerText(),/4 \/ 28 行/);assert.match(await batch.locator(".batch-stats-body").innerText(),/没有可统计/);
+        await body.getByRole("button",{name:"查看第 2 行",exact:true}).click();assert.match(await batch.locator(".batch-row-detail").innerText(),/原始第 2 行/);assert.match(await batch.locator(".batch-row-detail").innerText(),/B 列为 0/);
+        await batch.getByRole("button",{name:"重置",exact:true}).click();await batch.getByLabel("每页行数").selectOption("30");
+        assert.equal(await body.locator("tr").count(),28);
+        await batch.getByLabel("搜索明细").fill("组2");assert.equal(await body.locator("tr").count(),9);assert.match(await batch.locator(".batch-view-count").innerText(),/9 \/ 28 行/);
+        await page.evaluate(()=>{window.__v173clip=Object.getOwnPropertyDescriptor(navigator,"clipboard");Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.__v173copied=text;}}});window.__v173download=downloadLocalFile;downloadLocalFile=(name,contents,type)=>{window.__v173csv={name,contents,type};};});
+        await batch.getByRole("button",{name:"复制表格",exact:true}).click();
+        await page.waitForFunction(()=>window.__v173copied);const text=await page.evaluate(()=>window.__v173copied);assert.equal(text.split("\n").length,10);
+        await batch.getByRole("button",{name:"导出 CSV",exact:true}).click();const csv=await page.evaluate(()=>window.__v173csv);assert.equal(csv.contents.split("\r\n").length,10);assert.match(csv.contents,/组27/);assert.ok(!csv.contents.includes('"组1"'));
+        await page.locator("#extraCopy").click();await page.waitForFunction(()=>extraStatus.textContent==="已复制筛选结果");assert.equal(await page.evaluate(()=>window.__v173copied),text);
+        await page.locator("#extraSave").click();await page.waitForFunction(()=>extraStatus.textContent==="已保存");assert.equal(await page.evaluate(async()=>{const h=(await getHistory()).find(x=>x.metadata?.key==="batch"&&x.metadata.values[3]==="divide");return h.metadata.values[0].split("\n").length;}),29);
+        assert.match(await batch.locator(".batch-view-count").innerText(),/9 \/ 28 行/);
+        await batch.getByLabel("搜索明细").fill("no match");assert.match(await body.innerText(),/无匹配行/);assert.ok(await batch.getByRole("button",{name:"复制表格",exact:true}).isDisabled());assert.ok(await batch.getByRole("button",{name:"导出 CSV",exact:true}).isDisabled());
+        await page.locator("#extraCopy").click();assert.match(await page.locator("#extraStatus").innerText(),/没有匹配行/);
+        await page.evaluate(()=>{if(window.__v173clip)Object.defineProperty(navigator,"clipboard",window.__v173clip);else delete navigator.clipboard;downloadLocalFile=window.__v173download;});
+        await batch.getByRole("button",{name:"重置",exact:true}).click();
+        assert.ok(await page.evaluate(()=>{const a=document.querySelector(".batch-detail").getBoundingClientRect(),b=document.querySelector(".batch-controls").getBoundingClientRect(),c=document.querySelector(".batch-stats").getBoundingClientRect();return a.right<=innerWidth+1&&b.left>=a.left&&b.right<=a.right+1&&c.right<=a.right+1;}));
+        await page.locator(".sheet-handle").click();
+      }
       assert.deepEqual(errors,[]);
       console.log(name,width,height,"passed");
       await context.close();
