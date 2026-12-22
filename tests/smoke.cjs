@@ -78,7 +78,7 @@ async function test(engine, name) {
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       assert.equal(await page.locator(".settings-version").count(),0);
-      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.17\.1/);
+      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.17\.2/);
       assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
       assert.equal(await page.locator("#displayPreferences").evaluate(e=>e.open),false);
       await page.locator("#displayPreferences summary").click();
@@ -586,7 +586,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.17\.1/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.17\.2/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());
@@ -930,6 +930,59 @@ async function test(engine, name) {
         await page.locator(".sheet-handle").click();
         await page.evaluate(saved=>{removeFormula("batch-ui");restoreHistory(saved);},saved);
         assert.match(await page.locator(".schedule-table tbody").innerText(),/25%/);
+        await page.locator(".sheet-handle").click();
+      }
+      // V0.17.2: snapshot constants, safe template remapping and backward compatible backups.
+      const v172=await page.evaluate(()=>{
+        const f={id:"reuse-test",name:"费率",variables:[{name:"金额",label:"金额",unit:"",defaultValue:""},{name:"费率",label:"费率",unit:"%",defaultValue:""}],outputs:[{name:"费用",expression:"金额*费率/100",unit:"元"}]};
+        const c=constantSnapshot({name:"手续费",value:"0.5",unit:"%"}),v=["名称\t金额\n甲\t1000\n乙\t2000","tab","header","formula","","",JSON.stringify(f),JSON.stringify(["1",c])],m=batchModel(v),t=makeBatchTemplate(v,"费率计算");
+        const reordered=parseBatchTable("金额\t名称\n1200\t甲","tab","header"),duplicate=parseBatchTable("金额\t金额\n1\t2","tab","header"),missing=parseBatchTable("名称\t其他\n甲\t1","tab","header");
+        const simple=makeBatchTemplate(["100\t25\n200\t50","tab","data","ratio","1","0"],"无表头");
+        const bad=constantSnapshot({name:"错误单位",value:"0.5",unit:"pp"}),badResult=batchModel([...v.slice(0,7),JSON.stringify(["1",bad])]);
+        const sourceDup=makeBatchTemplate(["A\tA\tB\n1\t2\t3","tab","header","add","0","2"],"重复表头");
+        return {constant:m.ok===2&&m.detail[0].at(-2)==="5元"&&m.detail[1].at(-2)==="10元",safe:badResult.errors===2&&badResult.detail[0].at(-1).includes("单位"),noRaw:!JSON.stringify(t).includes("1000")&&!JSON.stringify(t).includes("2000"),mapping:JSON.stringify(remapBatchTemplate(t,reordered))===JSON.stringify(["0",c]),duplicate:remapBatchTemplate(t,duplicate)[0]===""&&remapBatchTemplate(sourceDup,parseBatchTable("A\tB\n1\t2","tab","header"))[0]==="",missing:remapBatchTemplate(t,missing)[0]==="",noHeader:JSON.stringify(remapBatchTemplate(simple,parseBatchTable("10\t20","tab","data")))==='["1","0"]'&&remapBatchTemplate(simple,parseBatchTable("1\t2\t3","tab","data")).every(x=>!x),snapshot:validBatchConstant(c).value==="0.5"};
+      });
+      assert.ok(Object.values(v172).every(Boolean),JSON.stringify(v172));
+      if(width===390||width===1280){
+        await functionButton.click();await page.locator('[data-menu-extra="variables"]').click();
+        await page.getByRole("button",{name:"＋ 新建"}).click();
+        for(const [k,v] of [["name","测试费率"],["value","0.5"],["unit","%"],["category","工作"],["note","费用计算"]])await page.locator('[data-variable-field="'+k+'"]').fill(v);
+        await page.getByRole("button",{name:"保存变量"}).click();
+        await page.waitForFunction(()=>readSavedVariables().some(x=>x.name==="测试费率"));
+        await page.locator(".reuse-card").filter({hasText:"测试费率"}).waitFor({state:"visible"});
+        await page.getByRole("button",{name:"收藏测试费率",exact:true}).click();
+        await page.waitForFunction(()=>readSavedVariables().find(x=>x.name==="测试费率").favorite===true);
+        await page.getByRole("button",{name:"取消收藏测试费率",exact:true}).waitFor({state:"visible"});
+        await page.locator('.reuse-filter').selectOption("favorite");assert.equal(await page.locator(".reuse-card").count(),1);
+        await page.locator(".sheet-handle").click();
+        const f={id:"v172-ui",name:"费用",variables:[{name:"金额",label:"金额",unit:"",defaultValue:"1000"},{name:"费率",label:"费率",unit:"%",defaultValue:""}],outputs:[{name:"费用",expression:"金额*费率/100",unit:"元"}]};
+        await page.evaluate(f=>openFormulaRun(storeFormula(f)),f);
+        await page.locator(".formula-history-pick").nth(1).click();
+        await page.locator('[data-reference-mode="variables"]').click();
+        await page.locator(".formula-history-item").filter({hasText:"测试费率"}).click();
+        assert.match(await page.locator("#extraResult").innerText(),/5元/);
+        await page.getByRole("button",{name:"用此公式批量计算"}).click();
+        await page.locator('#extraFields textarea').fill("名称\t金额\n甲\t1000\n乙\t2000");
+        const c=await page.evaluate(()=>constantSnapshot(readSavedVariables().find(x=>x.name==="测试费率")));
+        await page.locator('[data-batch-variable="1"]').selectOption(c);
+        assert.match(await page.locator(".schedule-table tbody").innerText(),/10元/);
+        await page.getByRole("button",{name:"保存为模板"}).click();await page.locator("[data-batch-template-name]").fill("费率表格");
+        await page.getByRole("button",{name:"保存模板",exact:true}).click();
+        await page.waitForFunction(()=>readBatchTemplates().some(x=>x.name==="费率表格"));
+        await page.locator(".schedule-table").waitFor({state:"visible"});
+        assert.match(await page.locator(".schedule-table tbody").innerText(),/10元/);
+        await page.locator(".sheet-handle").click();
+        // Editing a variable must not alter a saved fixed-value template.
+        await page.evaluate(async()=>{const v=readSavedVariables().find(x=>x.name==="测试费率");await saveVariable({...v,value:"1"});});
+        await functionButton.click();await page.locator('[data-menu-extra="batchTemplates"]').click();
+        await page.locator(".reuse-card").filter({hasText:"费率表格"}).getByRole("button",{name:"使用模板"}).click();
+        await page.locator('#extraFields textarea').fill("金额\t名称\n3000\t甲");
+        assert.equal(await page.locator('[data-batch-variable="0"]').inputValue(),"0");
+        assert.equal(await page.locator('[data-batch-variable="1"]').inputValue(),c);
+        assert.match(await page.locator(".schedule-table tbody").innerText(),/15元/);
+        await page.locator("#extraSave").click();await page.waitForFunction(()=>extraStatus.textContent==="已保存");
+        const check=await page.evaluate(async()=>{const b=await makeBackup(),valid=validateBackup(b),old=JSON.parse(JSON.stringify(b));delete old.settings[SAVED_VARIABLES_KEY];delete old.settings[BATCH_TEMPLATES_KEY];const legacy=validateBackup(old);return {new:JSON.parse(valid.settings[SAVED_VARIABLES_KEY]).length===1&&JSON.parse(valid.settings[BATCH_TEMPLATES_KEY]).length===1,old:legacy.settings[SAVED_VARIABLES_KEY]===null&&legacy.settings[BATCH_TEMPLATES_KEY]===null};});
+        assert.ok(check.new&&check.old,JSON.stringify(check));
         await page.locator(".sheet-handle").click();
       }
       assert.deepEqual(errors,[]);

@@ -973,3 +973,21 @@ dialog[data-overlay][open]{display:block;}
 .batch-formula-select:disabled{opacity:.55;}
 .batch-formula-note{font-size:12px;color:#a4a4aa;line-height:1.5;margin:4px 0;overflow-wrap:anywhere;}
 .batch-formula-outputs{display:grid;gap:4px;padding:9px 10px;background:#121214;border-radius:9px;font-size:13px;color:#ffb544;line-height:1.45;overflow-wrap:anywhere;}
+
+/* V0.17.2 — local reusable variables and mapping templates. */
+.reference-tabs{display:flex;gap:5px;margin:0 12px 9px;padding:3px;background:#161618;border-radius:10px}
+.reference-tabs button{flex:1;border:0;border-radius:8px;background:transparent;color:#a8a8ae;padding:8px 5px;cursor:pointer;font:14px system-ui;min-height:36px}
+.reference-tabs button[aria-pressed=true]{background:#3a3a3e;color:#ffb544}
+.reuse-controls{display:flex;align-items:center;gap:7px;margin-bottom:10px}
+#extraFields .reuse-search{width:100%;min-width:0;font:15px system-ui;color:#fff;background:#1c1c1e;border:1px solid #ffffff18;border-radius:10px;padding:10px;margin:0 0 9px;min-height:42px}
+#extraFields .reuse-controls .reuse-search{flex:1;margin:0}
+.reuse-filter{max-width:42%;min-width:90px;min-height:42px;border-radius:9px;border:1px solid #ffffff16;color:#fff;background:#27272a;color-scheme:dark;padding:6px;font:14px system-ui}
+.reuse-list{display:grid;gap:8px}
+.reuse-card{background:#1c1c1e;border-radius:13px;padding:10px 12px;overflow:hidden}
+.reuse-card-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:5px}
+.reuse-card-name{font-size:16px;font-weight:600;min-width:0;overflow-wrap:anywhere;color:#f5f5f7}
+.reuse-card-value{max-width:52%;overflow-wrap:anywhere;font-size:17px;font-variant-numeric:tabular-nums;color:#ffb544;text-align:right}
+.reuse-actions{border-top:1px solid #ffffff10;margin-top:9px;padding-top:5px;display:flex;align-items:center;justify-content:flex-end;gap:5px}
+.reuse-actions>.library-action{margin-right:auto;font-size:13px;padding-left:0}
+.batch-template-notice{font-size:12px;color:#ffb544;line-height:1.45;margin:5px 0 0}
+.batch-template-notice:empty{display:none}
