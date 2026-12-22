@@ -997,7 +997,7 @@ async function test(engine, name) {
       if(width===390||width===1280){
         const raw="名称\t当前\t对比\n"+Array.from({length:28},(_,i)=>"组"+i+"\t"+(i+1)+"\t"+(i%7===0?0:1)).join("\n");
         await page.evaluate(raw=>openExtra("batch",[raw,"tab","header","divide","1","2"]),raw);
-        const batch=page.locator(".batch-detail"),body=batch.locator(".schedule-table tbody"),first=()=>body.locator("tr").first().locator("td").first().innerText();
+        const batch=page.locator(".batch-detail"),body=batch.locator(".schedule-table tbody"),first=()=>body.locator("tr").first().locator(".batch-row-number").textContent();
         assert.equal(await body.locator("tr").count(),12);
         await batch.getByLabel("排序列").selectOption("4");await batch.getByLabel("排序方向").selectOption("desc");
         assert.equal(await first(),"29");assert.match(await batch.locator(".batch-stats-body").innerText(),/有效数值 24 · 排除 4/);
