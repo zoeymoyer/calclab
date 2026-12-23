@@ -32,8 +32,8 @@ jobs:
           cp index.html style.css app.js manifest.webmanifest sw.js release.json .preview/calclab/
           cp -r icons .preview/calclab/
           python3 -m http.server 8080 --bind 127.0.0.1 --directory .preview > /tmp/calclab-server.log 2>&1 &
-          node tests/smoke.cjs
           node tests/offline.cjs
+          node tests/smoke.cjs
       - name: Upload verified site
         uses: actions/upload-pages-artifact@v3
         with:
