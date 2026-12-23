@@ -79,7 +79,7 @@ for(const panel of document.querySelectorAll("dialog[data-overlay]")){
     let outsideDown=false;
     panel.addEventListener("pointerdown",e=>{outsideDown=e.target===panel&&outsidePanel(panel,e);});
     panel.addEventListener("click",e=>{
-        if(outsideDown&&panel.open&&e.target===panel&&outsidePanel(panel,e)){e.preventDefault();if(panel.id==="extraDialog")closeToolSheet();else panel.close();}
+        if(outsideDown&&panel.open&&e.target===panel&&outsidePanel(panel,e)){e.preventDefault();if(panel.dataset.busy==="true"){outsideDown=false;return;}if(panel.id==="extraDialog")closeToolSheet();else panel.close();}
         outsideDown=false;
     });
 }
@@ -147,70 +147,31 @@ function openDb() {
                 store.createIndex("createdAt", "createdAt");
             }
         };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {const db=req.result;db.onversionchange=()=>{db.close();dbPromise=null;};resolve(db);};
+        req.onerror = () => reject(req.error||Error("历史存储不可用"));
     });
-    return dbPromise;
+    const promise=dbPromise;promise.catch(()=>{if(dbPromise===promise)dbPromise=null;});return promise;
 }
 
 async function addHistory(entry) {
-    const db = await openDb();
-    await new Promise((resolve, reject) => {
-        const tx = db.transaction(HISTORY_STORE, "readwrite");
-        tx.objectStore(HISTORY_STORE).add(entry);
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
-    });
-    await trimHistory();
-    await refreshHistory();
+    await historyTransaction(store=>{store.add(entry);trimHistoryStore(store);});
+    await refreshHistory().catch(()=>showTransient("历史已保存，显示待刷新"));
 }
-
-async function getHistory(limit = MAX_HISTORY) {
-    const db = await openDb();
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction(HISTORY_STORE, "readonly");
-        const req = tx.objectStore(HISTORY_STORE).openCursor(null, "prev");
-        const items = [];
-        req.onsuccess = () => {
-            const cursor = req.result;
-            if (!cursor || items.length >= limit) return resolve(items);
-            items.push(cursor.value);
-            cursor.continue();
-        };
-        req.onerror = () => reject(req.error);
+async function getHistory(limit=MAX_HISTORY) {
+    if(limit<=0)return [];const db=await openDb();return new Promise((resolve,reject)=>{
+        const tx=db.transaction(HISTORY_STORE,"readonly"),req=tx.objectStore(HISTORY_STORE).openCursor(null,"prev"),items=[];
+        req.onsuccess=()=>{const cursor=req.result;if(!cursor)return resolve(items);items.push(cursor.value);if(items.length>=limit)return resolve(items);cursor.continue();};
+        req.onerror=()=>reject(req.error||Error("历史读取失败"));tx.onabort=()=>reject(tx.error||Error("历史读取中断"));
     });
 }
-
-async function deleteHistory(id) {
-    const db = await openDb();
-    await new Promise((resolve, reject) => {
-        const tx = db.transaction(HISTORY_STORE, "readwrite");
-        tx.objectStore(HISTORY_STORE).delete(id);
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
-    });
-    await refreshHistory();
+async function deleteHistory(id) {await historyTransaction(store=>store.delete(id));await refreshHistory().catch(()=>showTransient("历史已删除，显示待刷新"));}
+async function clearHistory() {await historyTransaction(store=>store.clear());await refreshHistory().catch(()=>showTransient("历史已清空，显示待刷新"));}
+function trimHistoryStore(store){
+    const count=store.count();count.onsuccess=()=>{let excess=count.result-MAX_HISTORY;if(excess<=0)return;
+        const req=store.openCursor();req.onsuccess=()=>{const cur=req.result;if(cur&&excess>0){if(!cur.value.favorite){cur.delete();excess--;}if(excess>0)cur.continue();}
+            else if(excess>0){const fallback=store.openCursor();fallback.onsuccess=()=>{const c=fallback.result;if(c&&excess>0){c.delete();excess--;if(excess>0)c.continue();}};}};};
 }
-
-async function clearHistory() {
-    const db = await openDb();
-    await new Promise((resolve, reject) => {
-        const tx = db.transaction(HISTORY_STORE, "readwrite");
-        tx.objectStore(HISTORY_STORE).clear();
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
-    });
-    await refreshHistory();
-}
-
-async function trimHistory(){
-    const db=await openDb();
-    await new Promise((resolve,reject)=>{
-        const tx=db.transaction(HISTORY_STORE,"readwrite"),store=tx.objectStore(HISTORY_STORE),count=store.count();
-        count.onsuccess=()=>{let excess=count.result-MAX_HISTORY;if(excess<=0)return;const req=store.openCursor();req.onsuccess=()=>{const cur=req.result;if(cur&&excess>0){if(!cur.value.favorite){cur.delete();excess--;}if(excess>0)cur.continue();}else if(excess>0){const fallback=store.openCursor();fallback.onsuccess=()=>{const c=fallback.result;if(c&&excess>0){c.delete();excess--;if(excess>0)c.continue();}};}};};
-        tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error("历史整理中断"));
-    });
-}
+async function trimHistory(){await historyTransaction(trimHistoryStore);}
 function normalizeInput(text) {
     return String(text).replaceAll("−", "-").replaceAll("×", "*").replaceAll("÷", "/").replaceAll(",", "");
 }
@@ -631,14 +592,9 @@ function dateGroup(timestamp) {
 function timeText(ts) { const d = new Date(ts); return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; }
 
 function groupHistory(items) {
-    const groups = [];
-    for (const item of items) {
-        const label = dateGroup(item.createdAt);
-        let g = groups.find(x => x.label === label);
-        if (!g) { g = {label, items: []}; groups.push(g); }
-        g.items.push(item);
-    }
-    return groups;
+    const groups=new Map();
+    for(const item of items){const label=dateGroup(item.createdAt);if(!groups.has(label))groups.set(label,{label,items:[]});groups.get(label).items.push(item);}
+    return [...groups.values()];
 }
 
 function restoreHistory(item) {
@@ -707,17 +663,19 @@ function renderFull(items, container, full) {
     container.replaceChildren(...nodes);
 }
 
+const DESKTOP_HISTORY_PAGE=48;let desktopHistoryLimit=DESKTOP_HISTORY_PAGE;
+function renderDesktopHistory(items){renderFull(items.slice(0,desktopHistoryLimit),desktopHistoryEl,false);if(items.length>desktopHistoryLimit){const b=uiButton("加载更早记录","desktop-history-more",async()=>{if(b.disabled)return;b.disabled=true;desktopHistoryLimit=Math.min(MAX_HISTORY,desktopHistoryLimit+DESKTOP_HISTORY_PAGE);const top=desktopHistoryEl.scrollTop;try{await refreshHistory();desktopHistoryEl.scrollTop=top;}catch{desktopHistoryLimit=Math.max(DESKTOP_HISTORY_PAGE,desktopHistoryLimit-DESKTOP_HISTORY_PAGE);b.disabled=false;showTransient("历史读取失败");}});desktopHistoryEl.append(b);}}
 let historyRefreshId=0;
 function desktopHistoryVisible(){return !!desktopHistoryEl.getClientRects().length;}
 async function refreshHistory(){
     const id=++historyRefreshId,full=historyDialog.open,desktop=desktopHistoryVisible();
-    const limit=Math.min(MAX_HISTORY,recentLimit+1),items=await getHistory(full||desktop?MAX_HISTORY:limit);if(id!==historyRefreshId)return;
+    const limit=full?MAX_HISTORY:Math.min(MAX_HISTORY,Math.max(recentLimit+1,desktop?desktopHistoryLimit+1:0)),items=await getHistory(limit);if(id!==historyRefreshId)return;
     renderRecent(items.slice(0,recentLimit),false,items.length>recentLimit);
-    if(desktop)renderFull(items,desktopHistoryEl,false);
+    if(desktop)renderDesktopHistory(items);
     if(full){managedHistory=items;renderManagedHistory();}
     if(full&&navigator.storage?.estimate){try{const {usage=0}=await navigator.storage.estimate();document.getElementById("storageInfo").textContent="本地保存 · 当前站点约 "+(usage/1024/1024<.1?"<0.1":(usage/1024/1024).toFixed(1))+" MB · 自动保留最近 1000 条";}catch{}}
 }
-matchMedia("(min-width:768px)").addEventListener("change",()=>refreshHistory().catch(()=>{}));
+matchMedia("(min-width:768px)").addEventListener("change",()=>{if(!desktopHistoryVisible())desktopHistoryLimit=DESKTOP_HISTORY_PAGE;refreshHistory().catch(()=>{});});
 
 function setScience(open) {
     document.querySelector('[data-action="science"]').setAttribute("aria-pressed",String(open));
@@ -888,7 +846,15 @@ document.getElementById("openHistoryBtn").addEventListener("click",()=>{resetHis
 document.getElementById("closeHistoryBtn").addEventListener("click", () => historyDialog.close());
 document.getElementById("clearHistoryBtn").addEventListener("click", e => {e.stopPropagation();pendingHistoryDelete=null;setHistoryConfirm(false);confirmDialog.showModal();focusPanel(confirmDialog);});
 document.getElementById("cancelClearBtn").addEventListener("click", e => {e.stopPropagation();confirmDialog.close();});
-document.getElementById("confirmClearBtn").addEventListener("click", async e => {e.stopPropagation();if(!confirmDialog.open)return;const b=e.currentTarget;if(b.disabled)return;b.disabled=true;try{if(pendingHistoryDelete){await deleteHistoryBatch(pendingHistoryDelete);historySelected.clear();historySelecting=false;renderManagedHistory();}else{await clearHistory();historySelected.clear();}historyManageStatus.textContent="删除完成";}catch{historyManageStatus.textContent="删除失败，请重试";}finally{pendingHistoryDelete=null;b.disabled=false;confirmDialog.close();}});
+confirmDialog.addEventListener("cancel",e=>{if(confirmDialog.dataset.busy==="true")e.preventDefault();});
+document.getElementById("cancelClearBtn").addEventListener("click",e=>{if(confirmDialog.dataset.busy==="true")e.stopImmediatePropagation();},true);
+document.getElementById("confirmClearBtn").addEventListener("click",async e=>{
+    e.stopPropagation();if(!confirmDialog.open)return;const b=e.currentTarget;if(b.disabled)return;
+    const ids=pendingHistoryDelete?.slice()||null;b.disabled=true;confirmDialog.dataset.busy="true";document.getElementById("cancelClearBtn").disabled=true;
+    try{await protectedDataChange(ids?"删除历史":"清空历史",()=>ids?deleteHistoryBatch(ids):clearHistory());historySelected.clear();if(ids){historySelecting=false;renderManagedHistory();}historyManageStatus.textContent="删除完成 · 已保留本地恢复点";}
+    catch(e){historyManageStatus.textContent="删除操作："+(e?.message||"失败，请重试");}
+    finally{pendingHistoryDelete=null;b.disabled=false;confirmDialog.dataset.busy="false";document.getElementById("cancelClearBtn").disabled=false;confirmDialog.close();}
+});
 
 function calculatorKeyboardAvailable(){return !calculatorPage.hidden&&!anyOverlayOpen()&&!["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)&&!document.activeElement?.isContentEditable;}
 document.addEventListener("paste",e=>{if(!calculatorKeyboardAvailable())return;const text=e.clipboardData?.getData("text/plain");if(!text)return;e.preventDefault();try{pasteCalculation(text);}catch(err){showTransient(err.message);}});
@@ -2156,7 +2122,7 @@ document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.17.3 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V0.18.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -2791,7 +2757,7 @@ function resetHistoryManager(){
 }
 function setHistoryConfirm(batch){
     confirmDialog.querySelector("h2").textContent=batch?"删除所选记录？":"清空全部历史？";
-    confirmDialog.querySelector("p").textContent=batch?"将删除 "+pendingHistoryDelete.length+" 条选中记录，此操作不可撤销。":"只删除本设备中的 CalcLab 历史记录，此操作不可撤销。";
+    confirmDialog.querySelector("p").textContent=batch?"将删除 "+pendingHistoryDelete.length+" 条选中记录。删除前将创建本地恢复点。":"只删除本设备中的 CalcLab 历史记录。清空前将创建本地恢复点。";
     document.getElementById("confirmClearBtn").textContent=batch?"确认删除":"确认清空";
 }
 function historyTransaction(work){
@@ -2806,7 +2772,7 @@ async function updateHistoryRecord(id,patch){
     await refreshHistory();
 }
 async function deleteHistoryBatch(ids){
-    await historyTransaction(store=>{for(const id of ids)store.delete(id);});await refreshHistory();
+    await historyTransaction(store=>{for(const id of ids)store.delete(id);});await refreshHistory().catch(()=>showTransient("历史已删除，显示待刷新"));
 }
 function openHistoryNote(item){
     historyNoteId=item.id;historyNoteText.value=item.note||"";document.getElementById("historyNoteStatus").textContent="";
@@ -2879,7 +2845,7 @@ const OPTIONAL_BACKUP_KEYS=new Set([SAVED_VARIABLES_KEY,BATCH_TEMPLATES_KEY]);
 const BACKUP_MAX=8*1024*1024;
 function backupSettings(){return Object.fromEntries(BACKUP_KEYS.map(k=>[k,localStorage.getItem(k)]));}
 async function guardBatchBackup(entry){const backup=await makeBackup();const bytes=new Blob([JSON.stringify(backup),JSON.stringify(entry)]).size;if(bytes>BACKUP_MAX-1024)throw Error("历史备份即将超过8 MB可恢复上限；请先导出表格或整理历史，本次未保存");}
-async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.17.3",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
+async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.18.0",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
 function safeBackupTree(x,depth=0){
     if(depth>24)throw Error("备份嵌套层级过深");
     if(x===null||typeof x==="boolean")return;
@@ -2927,40 +2893,126 @@ function validateBackup(raw){
 function writeBackupSettings(values){
     for(const k of BACKUP_KEYS){const v=values[k];if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}
 }
-async function restoreBackupData(raw){
-    const data=validateBackup(raw),previous=backupSettings();
-    // Local storage has no cross-store transaction. Roll it back on an ordinary write/IDB error.
+/* V0.18.0 — one local recovery point, stored separately from the live history.
+   A pending point survives a page/app interruption; it is never silently applied. */
+const SAFETY_DB="calclab-safety",SAFETY_STORE="recovery",SAFETY_KEY="latest",LAST_EXPORT_KEY="calclab-last-export";
+let safetyDbPromise=null,safetyBusy=false;
+function openSafetyDb(){
+    if(safetyDbPromise)return safetyDbPromise;
+    const p=new Promise((resolve,reject)=>{
+        const req=indexedDB.open(SAFETY_DB,1);
+        req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(SAFETY_STORE))req.result.createObjectStore(SAFETY_STORE,{keyPath:"key"});};
+        req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();if(safetyDbPromise===p)safetyDbPromise=null;};resolve(db);};req.onerror=()=>reject(req.error||Error("恢复点存储不可用"));
+    });safetyDbPromise=p;p.catch(()=>{if(safetyDbPromise===p)safetyDbPromise=null;});return p;
+}
+async function recoveryTransaction(mode,work){
+    const db=await openSafetyDb();return new Promise((resolve,reject)=>{
+        const tx=db.transaction(SAFETY_STORE,mode),store=tx.objectStore(SAFETY_STORE);let result,reason;
+        tx.oncomplete=()=>resolve(result);tx.onerror=tx.onabort=()=>reject(reason||tx.error||Error("恢复点存储操作中断"));
+        const abort=e=>{reason=e;try{tx.abort();}catch{}};
+        const req=store.get(SAFETY_KEY);req.onsuccess=()=>{try{result=work(store,req.result||null);}catch(e){abort(e);}};
+    });
+}
+function readRecoveryPoint(){return recoveryTransaction("readonly",(_,point)=>point);}
+async function createRecoveryPoint(operation,backup){
+    validateBackup(backup);
+    const point={key:SAFETY_KEY,id:globalThis.crypto?.randomUUID?.()||Date.now()+"-"+Math.random(),operation,createdAt:Date.now(),state:"pending",backup};
+    return recoveryTransaction("readwrite",(store,old)=>{if(old?.state==="pending")throw Error("上次操作未结束，请在设置 → 数据管理中先恢复或删除恢复点");store.put(point);return point;});
+}
+function setRecoveryState(id,state){
+    return recoveryTransaction("readwrite",(store,point)=>{if(!point||point.id!==id)throw Error("恢复点已在其他页面变更");const next={...point,state};store.put(next);return next;});
+}
+function deleteRecoveryPoint(id){
+    return recoveryTransaction("readwrite",(store,point)=>{if(!point||point.id!==id)throw Error("恢复点已在其他页面变更");store.delete(SAFETY_KEY);});
+}
+async function protectedDataChange(operation,work,{point=null}={}){
+    if(safetyBusy)throw Error("已有数据操作在进行，请稍后重试");
+    safetyBusy=true;let checkpoint;
     try{
-        writeBackupSettings(data.settings);
-        await historyTransaction(store=>{store.clear();for(const item of data.history)store.add(item);});
-    }catch(e){try{writeBackupSettings(previous);}catch{throw Error("恢复中断且设置回滚失败，请使用之前的备份恢复");}throw e;}
+        if(point){validateBackup(point.backup);checkpoint=await setRecoveryState(point.id,"pending");}
+        else checkpoint=await createRecoveryPoint(operation,await makeBackup());
+        let result;
+        try{result=await work();}catch(e){if(!e?.recoveryPending){try{await setRecoveryState(checkpoint.id,"ready");}catch{}}throw e;}
+        // If finalizing the marker fails, the persisted pending point is still usable.
+        try{await setRecoveryState(checkpoint.id,"ready");}catch{throw Error("数据操作已完成，但恢复点状态未能更新；请到数据管理核对");}
+        return result;
+    }finally{safetyBusy=false;}
+}
+function compactBackupFile(b){
+    validateBackup(b);const json=JSON.stringify(b),size=new Blob([json]).size;
+    if(size>BACKUP_MAX)throw Error("完整备份超过8 MB恢复上限；请先导出历史 CSV，再通过带恢复点的删除操作整理数据");
+    return {json,size};
+}
+function byteText(n){return n<1024?n+" B":n<1024*1024?(n/1024).toFixed(1)+" KB":(n/1024/1024).toFixed(2)+" MB";}
+function backupDate(ts){const d=new Date(ts);return Number.isFinite(+d)?d.toLocaleString("zh-CN",{hour12:false}):"未知时间";}
+async function restoreBackupData(raw,options={}){
+    const data=validateBackup(raw);
+    let committedRestore=false;try{await protectedDataChange("覆盖恢复",async()=>{
+        const previous=backupSettings();
+        try{writeBackupSettings(data.settings);await historyTransaction(store=>{store.clear();for(const item of data.history)store.add(item);});committedRestore=true;}
+        catch(e){try{writeBackupSettings(previous);}catch{const err=Error("设置回滚未完成，请使用本地恢复点恢复");err.recoveryPending=true;throw err;}throw e;}
+    },options);}finally{if(committedRestore){
     displayPrefs={decimals:clampPref(settings.getItem("calclab-decimals"),0,12,12),historySize:clampPref(settings.getItem("calclab-history-size"),75,150,100),grouping:settings.getItem("calclab-grouping")!=="false"};
     angleMode=settings.getItem("calclab-angle-mode")||"deg";angleBtn.textContent=angleMode==="deg"?"Deg":"Rad";memoryValue=Number(settings.getItem("calclab-memory")||"0");lastAnswer=settings.getItem("calclab-last-answer")||"";
-    applyDisplayPrefs();await refreshHistory();
+    applyDisplayPrefs();renderExpression();updateLiveResult();await refreshHistory().catch(()=>showTransient("数据已恢复，历史显示待刷新"));
+    }}
 }
-const dataManagerDialog=document.getElementById("dataManagerDialog"),backupFile=document.getElementById("backupFile"),backupStatus=document.getElementById("backupStatus"),backupPreview=document.getElementById("backupPreview"),restoreBackupBtn=document.getElementById("restoreBackup");
-let pendingBackup=null,backupReadId=0;
+
+const dataManagerDialog=document.getElementById("dataManagerDialog"),backupFile=document.getElementById("backupFile"),backupStatus=document.getElementById("backupStatus"),backupPreview=document.getElementById("backupPreview"),restoreBackupBtn=document.getElementById("restoreBackup"),recoveryPanel=document.getElementById("recoveryPanel");
+let pendingBackup=null,backupReadId=0,dataSummaryId=0,dataManagerBusy=false;
 function backupCounts(b){
     const count=k=>{try{const v=b.settings[k];return v===null?0:JSON.parse(v).length||0;}catch{return 0;}};
     return [ ["历史记录",b.history.length],["收藏历史",b.history.filter(i=>i.favorite===true).length],["公式模板",b.settings["calclab-formula-library"]===null?1:count("calclab-formula-library")],["常用变量",count(SAVED_VARIABLES_KEY)],["批量模板",count(BATCH_TEMPLATES_KEY)],["倒计时",count("calclab-countdowns")],["人生档案",count("calclab-life-profiles")||Number(b.settings["calclab-life-profile"]!==null)] ];
 }
 function paintBackupCounts(root,b){root.replaceChildren();for(const [label,n] of backupCounts(b)){const row=uiEl("div","data-stat");row.append(uiEl("span","",label),uiEl("strong","",String(n)));root.append(row);}}
-async function refreshDataSummary(){try{const b=await makeBackup();paintBackupCounts(document.getElementById("dataSummary"),b);}catch{backupStatus.textContent="本地数据读取失败";}}
-document.getElementById("openDataManager").onclick=()=>{settingsMenu.close();pendingBackup=null;backupPreview.hidden=true;restoreBackupBtn.hidden=true;backupStatus.textContent="";dataManagerDialog.showModal();focusPanel(dataManagerDialog);refreshDataSummary();};
-document.getElementById("closeDataManager").onclick=()=>{if(!restoreBackupBtn.disabled)dataManagerDialog.close();};
-dataManagerDialog.addEventListener("cancel",e=>{if(restoreBackupBtn.disabled)e.preventDefault();});
-dataManagerDialog.addEventListener("close",()=>{backupReadId++;pendingBackup=null;backupFile.value="";});
-document.getElementById("exportBackup").onclick=async e=>{const b=e.currentTarget;b.disabled=true;try{const data=await makeBackup();downloadLocalFile("CalcLab-backup-"+todayISO()+".json",JSON.stringify(data,null,2),"application/json");backupStatus.textContent="已发起完整备份导出，请在文件中确认保存";}catch{backupStatus.textContent="备份失败，请重试";}finally{b.disabled=false;}};
+function paintBackupComparison(root,current,target,raw){
+    root.replaceChildren(uiEl("h3","","恢复预览"),uiEl("p","backup-source","备份 "+String(raw.appVersion||"未知版本")+" · "+backupDate(raw.exportedAt)));
+    const table=uiEl("div","backup-comparison"),head=uiEl("div","backup-comparison-row backup-comparison-head");head.append(uiEl("span","","数据项"),uiEl("span","","当前"),uiEl("span","","恢复后"));table.append(head);
+    const before=backupCounts(current),after=backupCounts(target);after.forEach(([label,n],i)=>{const row=uiEl("div","backup-comparison-row"),value=uiEl("strong",n<before[i][1]?"backup-decrease":"",String(n));row.append(uiEl("span","",label),uiEl("span","",String(before[i][1])),value);table.append(row);});root.append(table);
+    if([...OPTIONAL_BACKUP_KEYS].some(k=>!Object.hasOwn(raw.settings,k)))root.append(uiEl("p","backup-warning","旧版备份缺少常用变量或批量模板：缺失项会清空。"));
+    root.append(uiEl("p","data-note","确认后先创建本地恢复点，再覆盖历史与设置。"));
+}
+function renderRecoveryPoint(point,error=""){
+    recoveryPanel.replaceChildren(uiEl("h3","","本地恢复点"));
+    if(error){recoveryPanel.append(uiEl("p","backup-warning",error));return;}
+    if(!point){recoveryPanel.append(uiEl("p","data-note","暂无恢复点。覆盖恢复或确认删除历史前自动创建，可保留最近一次操作前的数据。"));return;}
+    const label=uiEl("div","recovery-point-label",point.operation+"前 · "+backupDate(point.createdAt));recoveryPanel.append(label,uiEl("p",point.state==="pending"?"backup-warning":"data-note",point.state==="pending"?"上次数据操作可能中断。可先导出当前数据，再恢复此点或删除恢复点。":"包含 "+point.backup.history.length+" 条历史及当时的全部配置。"));
+    const bar=uiEl("div","recovery-actions");
+    bar.append(uiButton("导出","data-action",()=>{try{const {json}=compactBackupFile(point.backup);downloadLocalFile("CalcLab-recovery-"+todayISO()+".json",json,"application/json");backupStatus.textContent="已发起恢复点导出，请确认文件已保存";}catch(e){backupStatus.textContent=e.message;}}, "导出恢复点"),uiButton("恢复","data-action",async()=>{
+        if(dataManagerBusy||!confirm("确认恢复这个本地恢复点？它将覆盖当前数据；建议先导出当前完整备份。恢复点不会被覆盖。"))return;
+        await runDataOperation(async()=>{const current=await readRecoveryPoint();if(!current||current.id!==point.id)throw Error("恢复点已变更，请重新打开数据管理");await restoreBackupData(current.backup,{point:current});clearBackupPreview();backupStatus.textContent="已恢复本地恢复点";});
+    },"恢复本地恢复点"),uiButton("删除","data-action danger",async()=>{
+        if(dataManagerBusy||!confirm("确认删除本地恢复点？已导出的 JSON 文件不受影响。"))return;
+        await runDataOperation(async()=>{await deleteRecoveryPoint(point.id);backupStatus.textContent="已删除恢复点";});
+    },"删除恢复点"));recoveryPanel.append(bar);
+}
+function clearBackupPreview(){pendingBackup=null;backupPreview.hidden=true;restoreBackupBtn.hidden=true;}
+function setDataBusy(busy){dataManagerBusy=busy;dataManagerDialog.dataset.busy=String(busy);for(const id of ["closeDataManager","chooseBackup","exportBackup","restoreBackup","persistStorage"])document.getElementById(id).disabled=busy;recoveryPanel.querySelectorAll("button").forEach(b=>b.disabled=busy);}
+async function runDataOperation(work){if(dataManagerBusy)return;setDataBusy(true);try{await work();}catch(e){backupStatus.textContent="操作失败："+(e?.message||"请重试");}finally{await refreshDataSummary();setDataBusy(false);}}
+async function refreshDataSummary(){
+    const id=++dataSummaryId,active=()=>id===dataSummaryId&&dataManagerDialog.open;
+    try{const b=await makeBackup();if(!active())return;paintBackupCounts(document.getElementById("dataSummary"),b);const size=new Blob([JSON.stringify(b)]).size;document.getElementById("backupSizeInfo").textContent="完整备份约 "+byteText(size)+(size>BACKUP_MAX?" · 超过8 MB 文件恢复上限":" / 8 MB");document.getElementById("lastBackupInfo").textContent="上次发起备份导出："+(settings.getItem(LAST_EXPORT_KEY)?backupDate(Number(settings.getItem(LAST_EXPORT_KEY))):"暂无");}catch{if(active())backupStatus.textContent="本地数据读取失败";}
+    try{const point=await readRecoveryPoint();if(active())renderRecoveryPoint(point);}catch{if(active())renderRecoveryPoint(null,"恢复点存储不可用；为防止数据丢失，覆盖恢复及确认删除历史会被拦截。");}
+    if(!active())return;
+    let protectedStorage=null,estimate=null;try{protectedStorage=await navigator.storage?.persisted?.()??null;}catch{}try{estimate=await navigator.storage?.estimate?.()??null;}catch{}if(!active())return;
+    document.getElementById("storageUsageInfo").textContent=Number.isFinite(estimate?.usage)?"站点存储占用约 "+byteText(estimate.usage):"浏览器未提供存储占用";
+    document.getElementById("storageProtectionInfo").textContent=protectedStorage===true?"浏览器持久存储已获准":protectedStorage===false?"未获准持久存储，系统可能清理站点数据":"浏览器未提供持久存储状态";
+    const persist=document.getElementById("persistStorage");persist.hidden=protectedStorage===true||typeof navigator.storage?.persist!=="function";persist.disabled=dataManagerBusy;
+}
+document.getElementById("openDataManager").onclick=()=>{settingsMenu.close();clearBackupPreview();backupStatus.textContent="";dataManagerDialog.showModal();focusPanel(dataManagerDialog);refreshDataSummary();};
+document.getElementById("closeDataManager").onclick=()=>{if(!dataManagerBusy)dataManagerDialog.close();};
+dataManagerDialog.addEventListener("cancel",e=>{if(dataManagerBusy)e.preventDefault();});
+dataManagerDialog.addEventListener("close",()=>{backupReadId++;dataSummaryId++;clearBackupPreview();backupFile.value="";});
+document.getElementById("persistStorage").onclick=async()=>{await runDataOperation(async()=>{const granted=await navigator.storage.persist();backupStatus.textContent=granted?"浏览器已授予持久存储；仍建议定期导出备份":"浏览器未授予持久存储，请定期导出本地备份";});};
+document.getElementById("exportBackup").onclick=()=>runDataOperation(async()=>{const {json}=compactBackupFile(await makeBackup());downloadLocalFile("CalcLab-backup-"+todayISO()+".json",json,"application/json");settings.setItem(LAST_EXPORT_KEY,String(Date.now()));backupStatus.textContent="已发起完整备份导出，请在文件中确认保存";});
 document.getElementById("chooseBackup").onclick=()=>{backupFile.value="";backupFile.click();};
-backupFile.onchange=async()=>{const file=backupFile.files[0];if(!file)return;const id=++backupReadId;pendingBackup=null;backupPreview.hidden=true;restoreBackupBtn.hidden=true;try{
+backupFile.onchange=async()=>{const file=backupFile.files[0];if(!file||dataManagerBusy)return;const id=++backupReadId;clearBackupPreview();try{
     if(file.size>BACKUP_MAX)throw Error("备份文件超过8 MB");const raw=JSON.parse(await file.text());if(id!==backupReadId||!dataManagerDialog.open)return;
-    const valid=validateBackup(raw);pendingBackup=raw;paintBackupCounts(backupPreview,valid);backupPreview.prepend(uiEl("h3","","即将恢复的数据"));backupPreview.hidden=false;restoreBackupBtn.hidden=false;backupStatus.textContent="格式校验通过。确认后将替换本机数据。";
+    const valid=validateBackup(raw),current=await makeBackup();if(id!==backupReadId||!dataManagerDialog.open)return;
+    pendingBackup=raw;paintBackupComparison(backupPreview,current,valid,raw);backupPreview.hidden=false;restoreBackupBtn.hidden=false;backupStatus.textContent="格式校验通过。请核对当前与恢复后的数据数量。";
 }catch(e){if(id===backupReadId)backupStatus.textContent="无法恢复："+e.message;}};
-restoreBackupBtn.onclick=async()=>{if(!pendingBackup||restoreBackupBtn.disabled)return;if(!confirm("确认覆盖本机全部 CalcLab 数据？建议先导出当前备份。"))return;
-    restoreBackupBtn.disabled=true;document.getElementById("chooseBackup").disabled=true;document.getElementById("exportBackup").disabled=true;
-    try{await restoreBackupData(pendingBackup);pendingBackup=null;backupPreview.hidden=true;restoreBackupBtn.hidden=true;backupStatus.textContent="恢复成功";await refreshDataSummary();}
-    catch(e){backupStatus.textContent="恢复失败："+e.message;}
-    finally{restoreBackupBtn.disabled=false;document.getElementById("chooseBackup").disabled=false;document.getElementById("exportBackup").disabled=false;}
+restoreBackupBtn.onclick=async()=>{if(!pendingBackup||dataManagerBusy)return;if(!confirm("确认覆盖本机全部 CalcLab 数据？操作前会先建立本地恢复点；仍建议导出当前备份。"))return;
+    const data=pendingBackup;await runDataOperation(async()=>{await restoreBackupData(data);clearBackupPreview();backupStatus.textContent="恢复成功，已保留操作前的本地恢复点";});
 };
 
 /* V0.14.3: compact history, with a non-destructive full-record preview. */

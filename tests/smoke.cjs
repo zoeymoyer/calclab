@@ -78,7 +78,7 @@ async function test(engine, name) {
       await press("#openSettingsBtn");assert.ok(await page.locator("#settingsMenu").isVisible());
       assert.ok(await page.evaluate(()=>document.activeElement===settingsMenu.querySelector(".panel-focus")));
       assert.equal(await page.locator(".settings-version").count(),0);
-      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.17\.3/);
+      assert.match(await page.locator("#checkUpdateBtn small").innerText(),/V0\.18\.0/);
       assert.ok(await page.locator("#checkUpdateBtn small").evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=14));
       assert.equal(await page.locator("#displayPreferences").evaluate(e=>e.open),false);
       await page.locator("#displayPreferences summary").click();
@@ -586,7 +586,7 @@ async function test(engine, name) {
         assert.ok(await page.evaluate(()=>{const a=document.querySelector("#checkUpdateBtn"),b=document.querySelector("#versionLog summary"),x=a.querySelector("span").getBoundingClientRect(),y=b.querySelector(".settings-row-icon").getBoundingClientRect();return Math.abs(x.left-y.left)<2&&Math.abs(x.width-y.width)<2&&getComputedStyle(a).fontSize===getComputedStyle(b).fontSize;}),"settings row alignment");
         await page.locator("#versionLog summary").click();
         assert.ok(await page.locator("#versionLog article").first().isVisible());
-        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.17\.3/);
+        assert.match(await page.locator("#versionLog article").first().innerText(),/V0\.18\.0/);
         await page.locator("#versionLog summary").click();
         await page.locator("#openDataManager").click();
         assert.ok(await page.locator("#dataManagerDialog").isVisible());
@@ -1020,6 +1020,62 @@ async function test(engine, name) {
         await batch.getByRole("button",{name:"重置",exact:true}).click();
         assert.ok(await page.evaluate(()=>{const a=document.querySelector(".batch-detail").getBoundingClientRect(),b=document.querySelector(".batch-controls").getBoundingClientRect(),c=document.querySelector(".batch-stats").getBoundingClientRect();return a.right<=innerWidth+1&&b.left>=a.left&&b.right<=a.right+1&&c.right<=a.right+1;}));
         await page.locator(".sheet-handle").click();
+      }
+      // V0.18.0: backup file limits, recovery snapshots, rollback and lazy desktop history.
+      if(width===390||width===1280){
+        const initial=await page.evaluate(()=>makeBackup());
+        const base=await page.evaluate(async()=>{
+          await addHistory({type:"basic",expression:"180+1",result:"181",rawResult:181,createdAt:Date.now(),favorite:true,note:"恢复点测试"});
+          const data=await makeBackup(),file=compactBackupFile(data),target=JSON.parse(file.json);let bad=false,oversize=false;
+          try{compactBackupFile({...data,schemaVersion:99});}catch{bad=true;}
+          const huge={...data,history:Array.from({length:450},(_,i)=>({id:i+1,type:"basic",expression:"1".repeat(20000),result:"1",createdAt:1}))};try{compactBackupFile(huge);}catch(e){oversize=e.message.includes("8 MB");}
+          return {data,valid:validateBackup(target).history.length===data.history.length&&file.size===new Blob([file.json]).size&&!file.json.includes("\n  \""),bad,oversize};
+        });
+        assert.ok(base.valid&&base.bad&&base.oversize,JSON.stringify({valid:base.valid,bad:base.bad,oversize:base.oversize}));
+        const target=JSON.parse(JSON.stringify(base.data));target.history=[];target.settings["calclab-decimals"]="2";
+        // The current file is a legacy backup without the two optional reusable namespaces.
+        delete target.settings["calclab-saved-variables"];delete target.settings["calclab-batch-templates"];
+        await functionButton.click();await page.locator("#openSettingsBtn").click();await page.locator("#openDataManager").click();
+        await page.locator("#dataSummary .data-stat").first().waitFor({state:"visible"});
+        assert.match(await page.locator("#backupSizeInfo").innerText(),/完整备份约/);
+        await page.locator("#backupFile").setInputFiles({name:"restore-v180.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(target))});
+        await page.locator("#backupPreview").waitFor({state:"visible"});assert.match(await page.locator("#backupPreview").innerText(),/恢复预览/);
+        assert.match(await page.locator("#backupPreview").innerText(),/旧版备份缺少/);assert.ok(await page.locator("#backupPreview .backup-decrease").count()>0);
+        page.once("dialog",d=>d.accept());await page.locator("#restoreBackup").click();await page.waitForFunction(()=>backupStatus.textContent.includes("恢复成功"));
+        await page.waitForFunction(()=>!dataManagerBusy);
+        const point=await page.evaluate(async()=>{const p=await readRecoveryPoint();return {id:p.id,state:p.state,size:p.backup.history.length,live:(await getHistory()).length,old:p.backup.history.some(x=>x.note==="恢复点测试")};});
+        assert.ok(point.state==="ready"&&point.size===base.data.history.length&&point.live===0&&point.old,JSON.stringify(point));
+        await page.evaluate(()=>{window.__v180dl=downloadLocalFile;downloadLocalFile=(name,contents,type)=>{window.__v180file={name,contents,type};};});
+        await page.getByRole("button",{name:"导出恢复点",exact:true}).click();const exported=await page.evaluate(()=>window.__v180file);assert.ok(exported.name.startsWith("CalcLab-recovery")&&JSON.parse(exported.contents).history.length===point.size);
+        page.once("dialog",d=>d.accept());await page.getByRole("button",{name:"恢复本地恢复点",exact:true}).click();
+        await page.waitForFunction(()=>backupStatus.textContent==="已恢复本地恢复点"&&!dataManagerBusy);
+        const recovered=await page.evaluate(async()=>({id:(await readRecoveryPoint()).id,state:(await readRecoveryPoint()).state,history:await getHistory(),settings:backupSettings()}));
+        assert.equal(recovered.id,point.id);assert.equal(recovered.state,"ready");assert.deepEqual(recovered.history,base.data.history);assert.deepEqual(recovered.settings,base.data.settings);
+        // Interruption marker blocks further destructive changes until the user resolves it.
+        await page.evaluate(async()=>{const p=await readRecoveryPoint();await setRecoveryState(p.id,"pending");await refreshDataSummary();});
+        assert.match(await page.locator("#recoveryPanel").innerText(),/操作可能中断/);
+        const blocked=await page.evaluate(async()=>{let executed=false,stopped=false;try{await protectedDataChange("清空历史",async()=>{executed=true;});}catch(e){stopped=e.message.includes("上次操作未结束");}return !executed&&stopped;});assert.ok(blocked);
+        page.once("dialog",d=>d.accept());await page.getByRole("button",{name:"恢复本地恢复点",exact:true}).click();await page.waitForFunction(()=>backupStatus.textContent==="已恢复本地恢复点"&&!dataManagerBusy);
+        // Simulate a history-transaction write error; previous local settings are rolled back.
+        const rollback=await page.evaluate(async()=>{const before=await makeBackup(),target={...before,settings:{...before.settings,"calclab-decimals":"1"},history:[]},original=historyTransaction;let rejected=false;
+          historyTransaction=async()=>{throw Error("模拟写入失败");};try{await restoreBackupData(target);}catch(e){rejected=e.message==="模拟写入失败";}finally{historyTransaction=original;}
+          const p=await readRecoveryPoint();return rejected&&p.state==="ready"&&JSON.stringify(before.settings)===JSON.stringify(backupSettings())&&JSON.stringify(before.history)===JSON.stringify(await getHistory());
+        });assert.ok(rollback);
+        const checkpointFailure=await page.evaluate(async()=>{const original=createRecoveryPoint;let executed=false,rejected=false;createRecoveryPoint=async()=>{throw Error("模拟恢复点空间不足");};try{await protectedDataChange("清空历史",async()=>{executed=true;});}catch(e){rejected=e.message==="模拟恢复点空间不足";}finally{createRecoveryPoint=original;}return rejected&&!executed;});assert.ok(checkpointFailure);
+        await page.evaluate(()=>{downloadLocalFile=window.__v180dl;});
+        await page.locator("#closeDataManager").click();
+        await page.locator("#openHistoryBtn").click();await page.locator("#clearHistoryBtn").click();await page.locator("#confirmClearBtn").click();
+        await page.waitForFunction(()=>!confirmDialog.open&&historyManageStatus.textContent.includes("已保留本地恢复点"));
+        assert.ok(await page.evaluate(async()=>!(await getHistory()).length&&(await readRecoveryPoint()).backup.history.some(x=>x.note==="恢复点测试")));
+        await page.locator("#closeHistoryBtn").click();
+        if(width===1280){
+          await page.evaluate(async()=>{desktopHistoryLimit=DESKTOP_HISTORY_PAGE;await historyTransaction(store=>{for(let i=0;i<1000;i++)store.add({type:"basic",expression:String(i),result:String(i),rawResult:i,createdAt:Date.now()+i,favorite:i===0});});await addHistory({type:"basic",expression:"1000",result:"1000",rawResult:1000,createdAt:Date.now()+1000});});
+          assert.equal(await page.locator("#desktopHistoryList .history-row").count(),48);
+          assert.ok(await page.evaluate(async()=>{const items=await getHistory();return items.length===1000&&items.some(x=>x.expression==="0"&&x.favorite)&&!items.some(x=>x.expression==="1");}));
+          await page.getByRole("button",{name:"加载更早记录",exact:true}).click();await page.waitForFunction(()=>desktopHistoryEl.querySelectorAll(".history-row").length===96);
+        }
+        await page.evaluate(b=>restoreBackupData(b),initial);
+        await page.evaluate(async()=>{const p=await readRecoveryPoint();await deleteRecoveryPoint(p.id);});
       }
       assert.deepEqual(errors,[]);
       console.log(name,width,height,"passed");

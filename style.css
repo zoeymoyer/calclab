@@ -1040,3 +1040,22 @@ dialog[data-overlay][open]{display:block;}
 .batch-row-value{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.4fr);gap:8px;padding:7px 0;border-bottom:1px solid #ffffff0d;font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap;}
 .batch-row-value:last-child{border-bottom:0;}.batch-row-value span{color:#aaaab0;}.batch-row-value strong{font-weight:500;}.batch-row-value strong.batch-warning{color:#ffb36c;}
 @media(max-width:350px){.batch-detail .analysis-head{flex-wrap:wrap;}.batch-detail .analysis-head>strong{flex:1 1 100%;}}
+
+/* V0.18.0 — local recovery and backup status, without changing the home keypad. */
+.data-section{border:1px solid #ffffff0d;border-radius:11px;padding:11px 12px;margin:10px 0 0;background:#ffffff05;min-width:0;}
+.data-section>h3{font-size:15px;font-weight:600;color:#f5f5f7;margin:0 0 7px;}
+.data-section .data-note{margin:5px 0;overflow-wrap:anywhere;}
+.data-section>.data-action:last-child{margin-bottom:0;}
+#backupStatus:empty{display:none;}#backupStatus:not(:empty){padding:8px 10px;background:#ff9f0a0e;border-radius:9px;margin:10px 0;}
+.backup-source{color:#a4a4aa;font-size:12px;line-height:1.5;margin:4px 0 7px;overflow-wrap:anywhere;}
+.backup-comparison{display:grid;gap:0;}
+.backup-comparison-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.65fr) minmax(0,.65fr);gap:6px;align-items:center;min-height:30px;color:#c6c6ca;font-size:13px;border-bottom:1px solid #ffffff0b;}
+.backup-comparison-row>*:not(:first-child){text-align:right;font-variant-numeric:tabular-nums;}
+.backup-comparison-row strong{color:#f5f5f7;}.backup-comparison-row .backup-decrease{color:#ffb36c;}
+.backup-comparison-head{color:#9d9da5;font-size:11px;}
+.backup-warning{font-size:12px;line-height:1.5;color:#ffb36c;margin:6px 0;overflow-wrap:anywhere;}
+.recovery-point-label{color:#f5f5f7;font-size:13px;font-weight:500;line-height:1.45;overflow-wrap:anywhere;}
+.recovery-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}
+.recovery-actions .data-action{min-width:0;margin:6px 0 0;font-size:13px;min-height:41px;}
+.desktop-history-more{display:block;width:100%;min-height:40px;border:0;border-radius:10px;background:#ffffff0a;color:#ffb544;font-size:13px;margin:8px 0;cursor:pointer;}
+.desktop-history-more:disabled{opacity:.5;}
