@@ -1,3 +1,4 @@
+const APP_VERSION="0.18.1",UPDATE_DRAFT_KEY="calclab-update-draft";
 /* V0.14.3: browser-owned top layer and focus. No shadow overlay stack. */
 const motionAllowed=()=>!matchMedia("(prefers-reduced-motion: reduce)").matches;
 const supportsPopover=typeof HTMLElement.prototype.showPopover==="function";
@@ -868,10 +869,10 @@ document.addEventListener("keydown",async e=>{
 });
 
 angleBtn.textContent = angleMode === "deg" ? "Deg" : "Rad";
-setExpression("");
+setExpression("");restoreUpdateDraft();
 openDb().then(refreshHistory).catch(() => showTransient("历史存储初始化失败"));
 
-if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(()=>{}));
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) window.addEventListener("load", () => registerOfflineWorker().catch(()=>{}));
 
 
 /* Independent tool sheets: one view per calculator, no old tool pages. */
@@ -2098,31 +2099,108 @@ function showFunctionMenu(){positionFunctionMenu();openPopup(functionMenu,functi
 bindPopup(functionMenu,functionTrigger,positionFunctionMenu);
 
 document.querySelectorAll("[data-menu-extra]").forEach(b=>b.addEventListener("click",()=>launchTool(b.dataset.menuExtra)));
-document.getElementById("checkUpdateBtn").addEventListener("click",async e=>{
-    const button=e.currentTarget;if(button.disabled)return;button.disabled=true;
-    const status=button.querySelector("small");status.textContent="检查中";
-    let timeout;
+/* V0.18.1: check/repair the offline release without clearing data or forcing a reload. */
+const updateButton=document.getElementById("checkUpdateBtn"),offlineStatusEl=document.getElementById("offlineStatus"),updateFeedback=document.getElementById("updateFeedback");
+let offlineRegistrationPromise=null,updateBusy=false,offlineStatusId=0;
+const offlineSupported=()=>("serviceWorker" in navigator)&&/^https?:$/.test(location.protocol)&&window.isSecureContext;
+const appVersionCompare=(a,b)=>{const x=String(a).split(".").map(Number),y=String(b).split(".").map(Number);return x[0]-y[0]||x[1]-y[1]||x[2]-y[2];};
+function timed(work,ms=10000){let timer;return Promise.race([Promise.resolve(work),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timeout")),ms);})]).finally(()=>clearTimeout(timer));}
+function registerOfflineWorker(){
+    if(!offlineSupported())return Promise.reject(Error("此环境不支持离线服务"));
+    if(!offlineRegistrationPromise){const p=navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"});offlineRegistrationPromise=p;p.then(()=>{if(offlineRegistrationPromise===p)offlineRegistrationPromise=null;},()=>{if(offlineRegistrationPromise===p)offlineRegistrationPromise=null;});}
+    return offlineRegistrationPromise;
+}
+function requestWorkerStatus(worker,type="CALCLAB_STATUS",timeout=2500){
+    if(!worker)return Promise.reject(Error("离线服务尚未激活"));
+    return new Promise((resolve,reject)=>{
+        const channel=new MessageChannel(),timer=setTimeout(()=>{channel.port1.close();reject(Error("离线服务响应超时"));},timeout);
+        const finish=(fn,value)=>{clearTimeout(timer);channel.port1.close();fn(value);};
+        channel.port1.onmessage=e=>{
+            const s=e.data;if(!s||typeof s.ready!=="boolean"||!/^\d+\.\d+\.\d+$/.test(s.version||""))return finish(reject,Error("离线服务响应无效"));
+            finish(resolve,s);
+        };
+        try{worker.postMessage({type},[channel.port2]);}catch(e){finish(reject,e);}
+    });
+}
+function showOfflineStatus(s){
+    if(!s){offlineStatusEl.textContent=offlineSupported()?"缓存状态待确认":"此环境不支持离线服务";return;}
+    offlineStatusEl.textContent=s.ready?(appVersionCompare(s.version,APP_VERSION)>0?"新版本 V"+s.version+" 已就绪":"已就绪 · V"+s.version):s.availableVersion?"当前缓存不完整 · 备用 V"+s.availableVersion:"缓存不完整 · 联网可修复";
+}
+async function refreshOfflineStatus(){
+    const id=++offlineStatusId;
+    if(!offlineSupported()){showOfflineStatus(null);return;}
+    try{const reg=await timed(navigator.serviceWorker.getRegistration(),3000),s=await requestWorkerStatus(reg?.active||navigator.serviceWorker.controller);if(id===offlineStatusId)showOfflineStatus(s);}catch{if(id===offlineStatusId)showOfflineStatus(null);}
+}
+async function remoteReleaseVersion(){
+    const c=new AbortController(),timer=setTimeout(()=>c.abort(),7000);
+    try{const response=await fetch("./release.json",{cache:"no-store",signal:c.signal});if(!response.ok)throw Error("版本信息不可用");const data=await response.json();if(!/^\d+\.\d+\.\d+$/.test(data?.version||""))throw Error("版本信息无效");return data.version;}finally{clearTimeout(timer);}
+}
+async function waitOfflineActivation(reg){
+    const worker=reg.installing||reg.waiting;if(!worker)return;
+    await new Promise((resolve,reject)=>{
+        const timer=setTimeout(()=>finish(reject,Error("新版本准备超时")),16000);
+        const finish=(fn,value)=>{clearTimeout(timer);worker.removeEventListener("statechange",changed);fn(value);};
+        function changed(){if(worker.state==="activated")finish(resolve);else if(worker.state==="redundant")finish(reject,Error("新版本完整性校验未通过"));}
+        worker.addEventListener("statechange",changed);changed();
+    });
+}
+function setUpdateFeedback(message){updateFeedback.textContent=message;updateFeedback.hidden=!message;}
+function saveUpdateDraft(){
+    const state=captureEdit(),raw=JSON.stringify({at:Date.now(),state});
+    if(raw.length>200000||state.tokens.length>2000)throw Error("算式过长");
+    sessionStorage.setItem(UPDATE_DRAFT_KEY,raw);if(sessionStorage.getItem(UPDATE_DRAFT_KEY)!==raw)throw Error("算式暂存失败");
+}
+function validUpdateDraft(raw){
+    if(typeof raw!=="string"||raw.length>200000)return null;
     try{
-        const r=await navigator.serviceWorker?.getRegistration();
-        if(!r){location.reload();return;}
-        await Promise.race([r.update(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error("timeout")),8000);})]);
-        clearTimeout(timeout);
-        const worker=r.installing||r.waiting;
-        if(worker&&worker.state!=="activated"){
-            await new Promise((resolve,reject)=>{
-                const changed=()=>{if(worker.state==="activated"){cleanup();resolve();}else if(worker.state==="redundant"){cleanup();reject(Error("update failed"));}};
-                const timer=setTimeout(()=>{cleanup();reject(Error("timeout"));},12000);
-                function cleanup(){clearTimeout(timer);worker.removeEventListener("statechange",changed);}
-                worker.addEventListener("statechange",changed);changed();
-            });
-        }
-        location.reload();
-    }catch{status.textContent="网络慢，稍后再试";}finally{clearTimeout(timeout);button.disabled=false;}
-});
+        const d=JSON.parse(raw),s=d.state;if(!Number.isFinite(d.at)||Math.abs(Date.now()-d.at)>3600000||!s||!Array.isArray(s.tokens)||s.tokens.length>2000||!Number.isInteger(s.index)||s.index< -1||s.index>=s.tokens.length||(!s.tokens.length&&s.index!==-1)||typeof s.committed!=="boolean"||typeof s.closingEdit!=="boolean"||typeof s.replaceSelectedOnNumber!=="boolean"||typeof s.answer!=="string"||(s.answer!==""&&!Number.isFinite(Number(s.answer))))return null;
+        const tokens=s.tokens.map(t=>{if(!t||!["number","operator","paren","percent","rootop"].includes(t.type)||typeof t.display!=="string"||typeof t.eval!=="string"||t.display.length>20000||t.eval.length>20000||typeof t.atomic!=="boolean"||t.scientific!==undefined&&typeof t.scientific!=="boolean")throw Error("invalid token");return {type:t.type,display:t.display,eval:t.eval,atomic:t.atomic,...(t.scientific?{scientific:true}:{})};});
+        return {tokens,index:s.index,committed:s.committed,closingEdit:s.closingEdit,replaceSelectedOnNumber:s.replaceSelectedOnNumber,answer:s.answer};
+    }catch{return null;}
+}
+function restoreUpdateDraft(){
+    try{const raw=sessionStorage.getItem(UPDATE_DRAFT_KEY);if(!raw)return;sessionStorage.removeItem(UPDATE_DRAFT_KEY);const s=validUpdateDraft(raw);if(s)applyEdit(s);}catch{}
+}
+function confirmPreparedUpdate(state){
+    if(!state?.ready||appVersionCompare(state.version,APP_VERSION)<=0)return false;
+    if(saving||safetyBusy||dataManagerBusy||reusableWriteBusy){setUpdateFeedback("正在保存数据，请稍后重试。");return true;}
+    if(!confirm("V"+state.version+" 已准备完成。现在重启页面？主计算器的当前算式会暂存，撤销栈及其他工具未保存内容不会恢复。")){setUpdateFeedback("新版本已准备好，当前页面不变。");return true;}
+    try{saveUpdateDraft();}catch{if(!confirm("无法暂存当前算式，仍要重启页面吗？")){setUpdateFeedback("已取消重启，当前算式保留。");return true;}}
+    location.reload();return true;
+}
+async function checkAppUpdate(){
+    if(updateBusy)return;updateBusy=true;updateButton.disabled=true;setUpdateFeedback("正在检查版本和离线缓存…");
+    let state=null;
+    try{
+        if(!offlineSupported()){setUpdateFeedback("此环境不支持后台更新，请使用 Safari 或支持 PWA 的浏览器。");return;}
+        if(saving||safetyBusy||dataManagerBusy||reusableWriteBusy){setUpdateFeedback("正在保存数据，请稍后重试。");return;}
+        let reg=await timed(navigator.serviceWorker.getRegistration(),3000);if(!reg){if(navigator.onLine===false){setUpdateFeedback("当前离线，需首次联网准备缓存。");return;}reg=await timed(registerOfflineWorker(),8000);}
+        try{state=await requestWorkerStatus(reg.active||navigator.serviceWorker.controller);showOfflineStatus(state);}catch{}
+        // An already prepared update can be applied even without a connection.
+        if(confirmPreparedUpdate(state))return;
+        if(navigator.onLine===false){setUpdateFeedback(state?.ready?"当前离线，现有版本可正常使用。":"当前离线，缓存需联网修复。");return;}
+        const published=await remoteReleaseVersion();
+        await timed(reg.update(),10000);await waitOfflineActivation(reg);
+        reg=await navigator.serviceWorker.getRegistration()||reg;
+        state=await requestWorkerStatus(reg.active||navigator.serviceWorker.controller);
+        if(!state.ready&&state.version===published){setUpdateFeedback("缓存不完整，正在修复…");state=await requestWorkerStatus(reg.active||navigator.serviceWorker.controller,"CALCLAB_REPAIR",18000);}
+        showOfflineStatus(state);
+        if(confirmPreparedUpdate(state))return;
+        if(state.ready&&state.version===published&&state.version===APP_VERSION)setUpdateFeedback("已是最新版本，离线缓存完整。");
+        else if(!state.ready)setUpdateFeedback("离线缓存尚未完整，请联网后重试；本地数据未改变。");
+        else setUpdateFeedback("新版本尚未准备完成，请稍后重试。当前版本继续可用。");
+    }catch{setUpdateFeedback(navigator.onLine===false?"当前离线，未执行重启。":"暂未完成更新检查或缓存修复，当前页面和数据保留，请稍后重试。");}
+    finally{updateBusy=false;updateButton.disabled=false;refreshOfflineStatus();}
+}
+updateButton.addEventListener("click",checkAppUpdate);
+if(offlineSupported()){
+    navigator.serviceWorker.addEventListener("controllerchange",()=>{if(document.getElementById("settingsMenu").open)refreshOfflineStatus();});
+    for(const type of ["online","offline"])window.addEventListener(type,()=>{if(document.getElementById("settingsMenu").open)refreshOfflineStatus();});
+}
 
 document.getElementById("layoutInfoBtn").addEventListener("click",async()=>{
     const m=viewportMeasurements(),frame=appFrame.getBoundingClientRect(),key=document.querySelector(".keypad").getBoundingClientRect();
-    const info="V0.18.0 | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
+    const info="V"+APP_VERSION+" | "+(m.standalone?"PWA":"浏览器")+" | screen "+m.screenWidth+"×"+m.screenHeight+" | viewport "+m.width+"×"+m.inner+" | visible "+Math.round(m.visual)+" | client "+m.client+" | frame "+Math.round(frame.bottom)+" | keypad "+Math.round(key.bottom)+" | gap "+Math.round(frame.bottom-key.bottom)+" | screen差 "+Math.round(m.screenHeight-frame.bottom);
     document.getElementById("layoutInfoText").textContent=info;
     try{await navigator.clipboard.writeText(info);}catch{}
 });
@@ -2133,7 +2211,7 @@ settingsTrigger.addEventListener("click",()=>{
     const r=functionMenu.getBoundingClientRect();
     settingsMenu.style.setProperty("--settings-top",Math.max(12,r.top)+"px");
     settingsMenu.style.setProperty("--menu-right",Math.max(8,innerWidth-r.right)+"px");
-    closePopup(functionMenu);settingsMenu.showModal();focusPanel(settingsMenu);settingsTrigger.setAttribute("aria-expanded","true");
+    closePopup(functionMenu);settingsMenu.showModal();focusPanel(settingsMenu);settingsTrigger.setAttribute("aria-expanded","true");refreshOfflineStatus();
 });
 settingsMenu.addEventListener("close",()=>settingsTrigger.setAttribute("aria-expanded",String(settingsMenu.open)));
 document.getElementById("closeSettingsBtn").addEventListener("click",()=>settingsMenu.close());
@@ -2845,7 +2923,7 @@ const OPTIONAL_BACKUP_KEYS=new Set([SAVED_VARIABLES_KEY,BATCH_TEMPLATES_KEY]);
 const BACKUP_MAX=8*1024*1024;
 function backupSettings(){return Object.fromEntries(BACKUP_KEYS.map(k=>[k,localStorage.getItem(k)]));}
 async function guardBatchBackup(entry){const backup=await makeBackup();const bytes=new Blob([JSON.stringify(backup),JSON.stringify(entry)]).size;if(bytes>BACKUP_MAX-1024)throw Error("历史备份即将超过8 MB可恢复上限；请先导出表格或整理历史，本次未保存");}
-async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:"0.18.0",exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
+async function makeBackup(){return {format:"CalcLab-backup",schemaVersion:1,appVersion:APP_VERSION,exportedAt:new Date().toISOString(),settings:backupSettings(),history:await getHistory()};}
 function safeBackupTree(x,depth=0){
     if(depth>24)throw Error("备份嵌套层级过深");
     if(x===null||typeof x==="boolean")return;

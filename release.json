@@ -1,0 +1,11 @@
+{
+  "version": "0.18.1",
+  "assets": {
+    "./index.html": "140cef991daaf6f7a37f73c5d3f11f79b1b07ca36406ba40ed5a3933145d3cf5",
+    "./style.css?v=0.18.1": "c4a9574c6baf93e36aea575016f0a11f8c3631a7cf81756d3435c132accd6696",
+    "./app.js?v=0.18.1": "f8ed1cbe5d51039a351680b458551732750094b0825bb0829a513873a7c7ef42",
+    "./manifest.webmanifest": "59fb479124cb38818b0e2e23b3d57797ee809c666d8ef9fc3537ddab6ba03ab9",
+    "./icons/icon-192.png": "c2866dbf7be55b992b0767cbb48f25fa95e810531767c8cb89cc88d3aff9e3c6",
+    "./icons/icon.svg": "ef7af50c2283fbc219985442515e7c4019ee9e4c1b5f2f066feb972a9379cb10"
+  }
+}

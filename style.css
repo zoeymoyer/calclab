@@ -1059,3 +1059,8 @@ dialog[data-overlay][open]{display:block;}
 .recovery-actions .data-action{min-width:0;margin:6px 0 0;font-size:13px;min-height:41px;}
 .desktop-history-more{display:block;width:100%;min-height:40px;border:0;border-radius:10px;background:#ffffff0a;color:#ffb544;font-size:13px;margin:8px 0;cursor:pointer;}
 .desktop-history-more:disabled{opacity:.5;}
+/* V0.18.1: concise update feedback, no extra home controls. */
+#settingsMenu .offline-status-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 5px 7px 40px;color:#9d9da6;font-size:11px;line-height:1.4;}
+#offlineStatus{color:#ffb544;text-align:right;overflow-wrap:anywhere;min-width:0;}
+#updateFeedback{padding:7px 9px;margin:3px 5px 8px;border-radius:8px;background:#ff9f0a12;color:#ffb544;font-size:12px;line-height:1.5;overflow-wrap:anywhere;}
+#updateFeedback[hidden]{display:none!important;}
