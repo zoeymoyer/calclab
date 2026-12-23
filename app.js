@@ -2147,14 +2147,14 @@ async function waitOfflineActivation(reg){
 function setUpdateFeedback(message){updateFeedback.textContent=message;updateFeedback.hidden=!message;}
 function saveUpdateDraft(){
     const state=captureEdit(),raw=JSON.stringify({at:Date.now(),state});
-    if(raw.length>200000||state.tokens.length>2000)throw Error("算式过长");
+    if(raw.length>200000||state.tokens.length>2000||!validUpdateDraft(raw))throw Error("算式无法安全暂存");
     sessionStorage.setItem(UPDATE_DRAFT_KEY,raw);if(sessionStorage.getItem(UPDATE_DRAFT_KEY)!==raw)throw Error("算式暂存失败");
 }
 function validUpdateDraft(raw){
     if(typeof raw!=="string"||raw.length>200000)return null;
     try{
         const d=JSON.parse(raw),s=d.state;if(!Number.isFinite(d.at)||Math.abs(Date.now()-d.at)>3600000||!s||!Array.isArray(s.tokens)||s.tokens.length>2000||!Number.isInteger(s.index)||s.index< -1||s.index>=s.tokens.length||(!s.tokens.length&&s.index!==-1)||typeof s.committed!=="boolean"||typeof s.closingEdit!=="boolean"||typeof s.replaceSelectedOnNumber!=="boolean"||typeof s.answer!=="string"||(s.answer!==""&&!Number.isFinite(Number(s.answer))))return null;
-        const tokens=s.tokens.map(t=>{if(!t||!["number","operator","paren","percent","rootop"].includes(t.type)||typeof t.display!=="string"||typeof t.eval!=="string"||t.display.length>20000||t.eval.length>20000||typeof t.atomic!=="boolean"||t.scientific!==undefined&&typeof t.scientific!=="boolean")throw Error("invalid token");return {type:t.type,display:t.display,eval:t.eval,atomic:t.atomic,...(t.scientific?{scientific:true}:{})};});
+        const tokens=s.tokens.map(t=>{if(!t||!["number","operator","paren","percent","rootop"].includes(t.type)||typeof t.display!=="string"||typeof t.eval!=="string"||t.display.length>20000||t.eval.length>20000||t.atomic!==undefined&&typeof t.atomic!=="boolean"||t.scientific!==undefined&&typeof t.scientific!=="boolean")throw Error("invalid token");return {type:t.type,display:t.display,eval:t.eval,atomic:t.atomic===true,...(t.scientific?{scientific:true}:{})};});
         return {tokens,index:s.index,committed:s.committed,closingEdit:s.closingEdit,replaceSelectedOnNumber:s.replaceSelectedOnNumber,answer:s.answer};
     }catch{return null;}
 }

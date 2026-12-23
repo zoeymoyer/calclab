@@ -79,7 +79,7 @@ function emergencyPage(){
 }
 async function navigation(){
   try{
-    const available=await availableRelease();if(available)return {response:available.html,repair:available.version!==VERSION};
+    const available=await availableRelease(true);if(available)return {response:available.html,repair:available.version!==VERSION};
     try{return {response:(await repairCurrent()).html,repair:false};}catch{}
     // If a newer deployment exists while the active worker has lost its cache,
     // verify and stage that whole release rather than mixing asset versions.
